@@ -43,10 +43,31 @@ function matchRow(m) {
     </button>`;
 }
 
+function partyRow(p) {
+  const done = p.players.filter((pl) => p.finishedAt[pl.id]).length;
+  let label, cls = '', href = `/party/${p.id}`;
+  if (p.status === 'in_progress') label = `${esc(p.nextPlayer?.name ?? '')} ist dran · ${done}/${p.players.length} fertig`;
+  else if (p.status === 'ready_to_reveal') { label = 'Auswertung bereit! 🔥'; cls = 'ready'; href = `/party/${p.id}/reveal`; }
+  else {
+    const totals = p.players.map((pl) => ({ pl, pts: (p.answers[pl.id] ?? []).reduce((s, a) => s + a.points, 0) }));
+    const best = totals.sort((a, b) => b.pts - a.pts)[0];
+    label = `🏆 ${esc(best.pl.name)} gewann mit ${fmt(best.pts)} Punkten`;
+    href = `/party/${p.id}/reveal`;
+  }
+  return `
+    <button class="match-row party-row ${cls}" data-action="open" data-href="${href}">
+      <span class="party-avatars">${p.players.slice(0, 3).map((pl) => avatar(pl, 30)).join('')}</span>
+      <span class="match-info"><b>Party · ${p.players.length} Spieler</b><small>${label}</small></span>
+      <span class="match-meta">${relTime(p.createdAt)}<span class="chev">›</span></span>
+    </button>`;
+}
+
 function matchesHTML(vm) {
+  const parties = vm.visibleParties;
   const active = vm.activeMatches;
   const recent = vm.recentMatches;
   return `
+    ${parties.length ? `<h3 class="section-title">Party-Modus</h3><div class="list">${parties.map(partyRow).join('')}</div>` : ''}
     ${active.length ? `<h3 class="section-title">Laufende Duelle</h3><div class="list">${active.map(matchRow).join('')}</div>` : ''}
     ${recent.length ? `<h3 class="section-title">Zuletzt gespielt</h3><div class="list">${recent.map(matchRow).join('')}</div>` : ''}`;
 }
@@ -77,6 +98,12 @@ export async function HomeView(el) {
       <span class="btn-duel-text">DUELL<small>10 Fragen · Wissen & Schätzen</small></span>
     </button>
 
+    <button class="btn-party" data-action="party">
+      <span class="btn-duel-icon">🎉</span>
+      <span class="btn-party-text">Party-Modus<small>2–6 Spieler · ein Handy · weiterreichen</small></span>
+      <span class="chev">›</span>
+    </button>
+
     <div class="quick-grid">
       <button class="tile" data-action="time"><span class="tile-icon">⏱️</span><span class="tile-label">Zeit</span><b class="tile-value" data-time>${TimeMode.shortLabel(vm.settings.timeMode)}</b></button>
       <a class="tile" href="#/leaderboard"><span class="tile-icon">🏆</span><span class="tile-label">Rangliste</span><b class="tile-value">#${vm.rank}</b></a>
@@ -103,6 +130,7 @@ export async function HomeView(el) {
   let pokeTimer;
   const off = onAction(el, {
     duel: () => { haptics.impact('medium'); navigate('/setup'); },
+    party: () => { haptics.impact('medium'); navigate('/party'); },
     open: (t) => { haptics.selection(); navigate(t.dataset.href); },
     poke: () => {
       haptics.impact('light');

@@ -11,7 +11,7 @@
 import { storage, defaultState } from './storage.js';
 import { RAW_QUESTIONS } from '../data/questions.js';
 import { OPPONENTS, opponentById } from '../data/players.js';
-import { createDuelMatch, createQuestion, MatchStatus, QuestionType, TimeMode } from '../models/models.js';
+import { createDuelMatch, createPartyMatch, createQuestion, MatchStatus, PartyStatus, QuestionType, TimeMode, PARTY_MIN_PLAYERS, PARTY_MAX_PLAYERS } from '../models/models.js';
 import { scoreAnswers } from './scoring.js';
 import { simulateAnswers } from './bot.js';
 import { computePlayerStats, computeHeadToHead, computeWeekly, matchTotals } from './stats.js';
@@ -99,6 +99,15 @@ export class MockDuelBackend {
     return { totals: t, winnerId: t.me > t.opp ? ME : t.me < t.opp ? m.players.opponent.id : null };
   }
 
+  /** Fragen der letzten 2 Spiele (Duell oder Party) – werden seltener gezogen */
+  #recentQuestionIds() {
+    return new Set(
+      [...this.state.matches, ...this.state.parties]
+        .sort((a, b) => b.createdAt - a.createdAt).slice(0, 2)
+        .flatMap((m) => m.questions.map((q) => q.id)),
+    );
+  }
+
   #find(id) {
     return this.state.matches.find((m) => m.id === id) ?? null;
   }
@@ -182,10 +191,7 @@ export class MockDuelBackend {
       : opponentById(opponentId);
     if (!opp) throw new Error('Gegner nicht gefunden');
 
-    const recent = new Set(
-      [...this.state.matches].sort((a, b) => b.createdAt - a.createdAt).slice(0, 2).flatMap((m) => m.questions.map((q) => q.id)),
-    );
-    const questions = pickQuestions(recent);
+    const questions = pickQuestions(this.#recentQuestionIds());
     const m = createDuelMatch({ id: uid(), questions, timeMode, me: this.#me(), opponent: publicPlayer(opp) });
 
     // Der Bot „spielt“ sofort – sein Ergebnis liegt verdeckt auf dem Server.
@@ -301,6 +307,87 @@ export class MockDuelBackend {
       }))
       .sort((a, b) => b.value - a.value)
       .map((e, i) => ({ ...e, rank: i + 1 }));
+  }
+
+  // ───────────────────────── Party-Modus (Pass & Play) ─────────────────────────
+  #findParty(id) {
+    return this.state.parties.find((p) => p.id === id) ?? null;
+  }
+
+  /** Ergebnisse bleiben verborgen, bis ALLE Spieler fertig sind. */
+  #partyView(p) {
+    const v = clone(p);
+    v.allFinished = p.players.every((pl) => p.finishedAt[pl.id]);
+    if (!v.allFinished) {
+      v.answers = Object.fromEntries(p.players.map((pl) => [pl.id, null]));
+      v.questions = v.questions.map(({ correctIndex, answer, tolerance, fact, ...rest }) => rest);
+    }
+    v.nextPlayer = p.players.find((pl) => !p.finishedAt[pl.id]) ?? null;
+    return v;
+  }
+
+  /** @param {{players:{name:string, avatar:string, color:string}[], timeMode}} opts */
+  async createParty({ players, timeMode }) {
+    await latency(120);
+    if (players.length < PARTY_MIN_PLAYERS || players.length > PARTY_MAX_PLAYERS) throw new Error('Ungültige Spielerzahl');
+    const party = createPartyMatch({
+      id: uid(),
+      questions: pickQuestions(this.#recentQuestionIds()),
+      timeMode,
+      players: players.map((p, i) => ({
+        id: `p${i + 1}`,
+        name: (p.name ?? '').trim().slice(0, 14) || `Spieler ${i + 1}`,
+        avatar: p.avatar, color: p.color, isBot: false,
+      })),
+    });
+    this.state.parties.push(party);
+    this.#commit();
+    return this.#partyView(party);
+  }
+
+  async getParty(id) {
+    await latency(20);
+    const p = this.#findParty(id);
+    return p ? this.#partyView(p) : null;
+  }
+
+  async listParties() {
+    await latency(20);
+    return this.state.parties.map((p) => this.#partyView(p)).sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  async savePartyProgress(id, playerId, rawAnswers) {
+    const p = this.#findParty(id);
+    if (!p || p.finishedAt[playerId]) return;
+    p.progress[playerId] = clone(rawAnswers);
+    this.#commit();
+  }
+
+  async submitPartyAnswers(id, playerId, rawAnswers) {
+    await latency(200);
+    const p = this.#findParty(id);
+    if (!p) throw new Error('Party nicht gefunden');
+    if (!p.finishedAt[playerId]) {
+      p.answers[playerId] = scoreAnswers(p.questions, rawAnswers);
+      p.finishedAt[playerId] = Date.now();
+      p.progress[playerId] = [];
+      if (p.players.every((pl) => p.finishedAt[pl.id])) p.status = PartyStatus.READY_TO_REVEAL;
+      this.#commit();
+    }
+    return this.#partyView(p);
+  }
+
+  async markPartyRevealed(id) {
+    const p = this.#findParty(id);
+    if (p && p.status === PartyStatus.READY_TO_REVEAL) {
+      p.status = PartyStatus.REVEALED;
+      this.#commit();
+    }
+  }
+
+  async deleteParty(id) {
+    this.state.parties = this.state.parties.filter((p) => p.id !== id);
+    this.#commit();
   }
 
   async resetAll() {

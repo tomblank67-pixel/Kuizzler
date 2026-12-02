@@ -162,3 +162,33 @@ export function outcomeOf(myPoints, oppPoints) {
   if (myPoints < oppPoints) return 'loss';
   return 'draw';
 }
+
+// ───────────────────────── Party-Modus (Pass & Play) ─────────────────────────
+export const PartyStatus = Object.freeze({
+  IN_PROGRESS: 'in_progress',
+  READY_TO_REVEAL: 'ready_to_reveal',
+  REVEALED: 'revealed',
+});
+
+export const PARTY_MIN_PLAYERS = 2;
+export const PARTY_MAX_PLAYERS = 6;
+
+/**
+ * PartyMatch – 2–6 Spieler beantworten nacheinander auf demselben Gerät
+ * dieselben 10 Fragen. Antworten sind (wie beim DuelMatch) nach Spieler-ID indiziert.
+ */
+export function createPartyMatch({ id, questions, timeMode, players, createdAt = Date.now() }) {
+  return {
+    id,
+    kind: 'party',
+    createdAt,
+    timeMode: TimeMode.normalize(timeMode),
+    questions,
+    /** @type {MatchPlayer[]} Reihenfolge = Spielreihenfolge */
+    players,
+    answers: Object.fromEntries(players.map((p) => [p.id, null])),
+    progress: Object.fromEntries(players.map((p) => [p.id, []])),
+    finishedAt: Object.fromEntries(players.map((p) => [p.id, null])),
+    status: PartyStatus.IN_PROGRESS,
+  };
+}

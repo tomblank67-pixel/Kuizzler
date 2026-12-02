@@ -5,6 +5,8 @@ export const defaultState = () => ({
   profile: { id: 'me', name: 'Du', avatar: '🕹️', color: '#6c4cff' },
   settings: { timeMode: { kind: 'timed', seconds: 20 }, haptics: true, installHintDismissed: false },
   matches: [],
+  /** Party-Modus (Pass & Play) – mehrere Spieler an einem Gerät */
+  parties: [],
   seeded: false,
 });
 

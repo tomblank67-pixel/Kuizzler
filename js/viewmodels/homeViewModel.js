@@ -10,14 +10,15 @@ export class HomeViewModel extends ViewModel {
   }
 
   async load() {
-    const [profile, settings, matches, stats, board] = await Promise.all([
+    const [profile, settings, matches, stats, board, parties] = await Promise.all([
       this.backend.getProfile(),
       this.backend.getSettings(),
       this.backend.listMatches(),
       this.backend.getPlayerStats(),
       this.backend.getLeaderboard('global', 'points'),
+      this.backend.listParties(),
     ]);
-    Object.assign(this, { profile, settings, matches, stats });
+    Object.assign(this, { profile, settings, matches, stats, parties });
     this.rank = board.find((e) => e.isMe)?.rank ?? '–';
     this._signature = this.#sig(matches);
   }
@@ -35,6 +36,13 @@ export class HomeViewModel extends ViewModel {
       .filter((m) => m.status === MatchStatus.REVEALED)
       .slice(0, 3)
       .map((m) => ({ ...m, totals: matchTotals(m) }));
+  }
+
+  /** Laufende Partys + die letzte abgeschlossene */
+  get visibleParties() {
+    const open = this.parties.filter((p) => p.status !== 'revealed');
+    const last = this.parties.find((p) => p.status === 'revealed');
+    return last ? [...open, last] : open;
   }
 
   get readyCount() {

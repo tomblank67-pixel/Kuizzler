@@ -10,6 +10,7 @@ import { RevealView } from './views/reveal.js';
 import { LeaderboardView } from './views/leaderboard.js';
 import { StatsView, HeadToHeadDetailView } from './views/stats.js';
 import { SettingsView } from './views/settings.js';
+import { PartySetupView, PartyPlayView, PartyRevealView } from './views/party.js';
 
 renderBackground(document.getElementById('sky'));
 
@@ -26,6 +27,9 @@ new Router(document.getElementById('app'), [
   [/^\/stats$/, StatsView],
   [/^\/stats\/([\w-]+)$/, HeadToHeadDetailView],
   [/^\/settings$/, SettingsView],
+  [/^\/party$/, PartySetupView],
+  [/^\/party\/([\w-]+)$/, PartyPlayView],
+  [/^\/party\/([\w-]+)\/reveal$/, PartyRevealView],
 ]).start();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

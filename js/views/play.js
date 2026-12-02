@@ -57,12 +57,22 @@ export async function DuelPlayView(el, id) {
   const vm = new DuelPlayViewModel(backend, id);
   await vm.load();
   if (vm.phase === 'finished') { navigate(`/wait/${id}`, true); return; }
-
   const opp = vm.opponent;
+  return mountPlay(el, vm, {
+    vsHTML: `${avatar(vm.match.players.me, 28)}<span>vs</span>${avatar(opp, 28)}<b>${esc(opp.name)}</b>`,
+    onFinished: () => navigate(`/wait/${id}`, true),
+  });
+}
+
+/**
+ * Gemeinsamer Spiel-Bildschirm für Duell & Party-Modus.
+ * @param {{vsHTML:string, onFinished:Function, onExit?:Function, exitText?:string}} opts
+ */
+export function mountPlay(el, vm, { vsHTML, onFinished, onExit = () => navigate('/'), exitText }) {
   el.innerHTML = `
     <header class="play-top">
-      <button class="icon-btn" data-action="exit" aria-label="Duell verlassen">✕</button>
-      <div class="play-vs">${avatar(vm.match.players.me, 28)}<span>vs</span>${avatar(opp, 28)}<b>${esc(opp.name)}</b></div>
+      <button class="icon-btn" data-action="exit" aria-label="Spiel verlassen">✕</button>
+      <div class="play-vs">${vsHTML}</div>
       <div class="timer-slot">
         ${vm.timed ? `
           <div class="timer" data-urgency="ok">
@@ -194,7 +204,7 @@ export async function DuelPlayView(el, id) {
         break;
       case 'finished':
         haptics.notify('success');
-        navigate(`/wait/${id}`, true);
+        onFinished();
         break;
     }
   });
@@ -207,10 +217,10 @@ export async function DuelPlayView(el, id) {
     exit: async () => {
       const ok = await confirmSheet({
         title: 'Duell pausieren?',
-        text: 'Deine bisherigen Antworten bleiben gespeichert. Die aktuelle Frage startet beim Fortsetzen neu.',
+        text: exitText ?? 'Deine bisherigen Antworten bleiben gespeichert. Die aktuelle Frage startet beim Fortsetzen neu.',
         ok: 'Pausieren', cancel: 'Weiterspielen',
       });
-      if (ok) navigate('/');
+      if (ok) onExit();
     },
   });
 
