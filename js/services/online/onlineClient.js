@@ -72,7 +72,7 @@ export class OnlineClient extends ViewModel {
     this.conn = conn;
     conn.on('open', () => {
       this.lastPong = Date.now();
-      this.#send({ t: 'hello', playerId: this.myId, name: this.profile.name, avatar: this.profile.avatar, color: this.profile.color });
+      this.#send({ t: 'hello', playerId: this.myId, name: this.profile.name, avatar: this.profile.avatar, color: this.profile.color, code: this.profile.code, rankId: this.profile.rankId });
     });
     conn.on('data', (msg) => this.#onMessage(msg));
     conn.on('close', () => {

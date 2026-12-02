@@ -7,6 +7,7 @@ import { esc, fmt, onAction, relTime, toast } from '../core/dom.js';
 import { navigate } from '../core/router.js';
 import { MatchStatus, TimeMode } from '../models/models.js';
 import { onlineSession } from '../services/online/session.js';
+import { presence } from '../services/online/presence.js';
 
 const GREETINGS = [
   'Bereit für ein Duell, {n}?',
@@ -85,14 +86,18 @@ export async function HomeView(el) {
 
   el.innerHTML = `
     <header class="topbar home-top">
-      <div class="logo">Kuizz<span>ler</span></div>
+      <a class="profile-chip" href="#/profile" data-chip></a>
+      <a class="streak-chip" href="#/profile" data-streak></a>
       <a class="icon-btn" href="#/settings" aria-label="Einstellungen">⚙️</a>
     </header>
 
     <div class="hero">
+      <div class="logo">Kuizz<span>ler</span></div>
       <div class="bubble pop-in">${greet}</div>
-      <button class="mascot-tap" data-action="poke" aria-label="Maskottchen">${mascot(Mood.IDLE, { size: 150 })}</button>
+      <button class="mascot-tap" data-action="poke" aria-label="Maskottchen">${mascot(Mood.IDLE, { size: 130 })}</button>
     </div>
+
+    <div data-daily></div>
 
     <button class="btn-duel" data-action="duel">
       <span class="btn-duel-icon">⚔️</span>
@@ -114,7 +119,8 @@ export async function HomeView(el) {
     <div class="quick-grid">
       <button class="tile" data-action="time"><span class="tile-icon">⏱️</span><span class="tile-label">Zeit</span><b class="tile-value" data-time>${TimeMode.shortLabel(vm.settings.timeMode)}</b></button>
       <a class="tile" href="#/leaderboard"><span class="tile-icon">🏆</span><span class="tile-label">Rangliste</span><b class="tile-value">#${vm.rank}</b></a>
-      <a class="tile" href="#/stats"><span class="tile-icon">🤝</span><span class="tile-label">Bilanz</span><b class="tile-value">${s.wins}–${s.losses}</b></a>
+      <a class="tile" href="#/stats"><span class="tile-icon">📊</span><span class="tile-label">Bilanz</span><b class="tile-value">${s.wins}–${s.losses}</b></a>
+      <a class="tile" href="#/friends" data-friends-tile></a>
     </div>
 
     ${showInstall ? `
@@ -132,6 +138,46 @@ export async function HomeView(el) {
     </a>` : ''; })()}
     <div data-matches>${matchesHTML(vm)}</div>
   `;
+
+  const renderProgress = () => {
+    const p = vm.progress;
+    const { rank } = p.rank;
+    el.querySelector('[data-chip]').innerHTML = `
+      ${avatar(vm.profile, 34)}
+      <span class="pc-text"><b>${esc(vm.profile.name)}</b><small style="--rk:${rank.color}">${rank.icon} ${esc(rank.name)}</small></span>
+      <span class="pc-bp">${fmt(p.bp)} 🧠</span>`;
+    el.querySelector('[data-streak]').innerHTML = `🔥 <b>${p.loginStreak}</b>`;
+    const d = p.todayDaily;
+    const m = p.missions;
+    const done = m.items.filter((i) => i.done).length;
+    el.querySelector('[data-daily]').innerHTML = `
+      <a class="card daily-card ${d ? 'played' : ''}" href="#/daily">
+        <span class="dc-icon">📅</span>
+        <span class="dc-text"><b>Tagesquiz</b><small>${d ? `Erledigt · ${fmt(d.score)} Punkte ${d.row}` : `10 neue Fragen – für alle gleich · 🔥 Serie ${p.dailyStreak}`}</small></span>
+        <span class="dc-cta">${d ? '✅' : 'Spielen'}</span>
+      </a>
+      <div class="card missions">
+        <div class="ms-head"><b>🎯 Tagesmissionen</b><small>${done}/3 geschafft · je +50 🧠${m.bonus ? ' · 🌟 Bonus geholt!' : ''}</small></div>
+        ${m.items.map((it) => `
+          <div class="ms-row ${it.done ? 'done' : ''}">
+            <span class="ms-icon">${it.done ? '✅' : it.icon}</span>
+            <span class="ms-text">${esc(it.text)}<i class="ms-bar"><i style="width:${Math.round((it.progress / it.target) * 100)}%"></i></i></span>
+            <b>${it.done ? '+50' : `${it.progress}/${it.target}`}</b>
+          </div>`).join('')}
+      </div>`;
+    const friends = vm.friends.filter((f) => f.status === 'friend');
+    const requests = vm.friends.filter((f) => f.status === 'incoming').length;
+    const online = friends.filter((f) => presence.isOnline(f.code)).length;
+    el.querySelector('[data-friends-tile]').innerHTML = `
+      <span class="tile-icon">🤝</span><span class="tile-label">Freunde</span>
+      <b class="tile-value">${online ? `${online} 🟢` : friends.length}</b>${requests ? `<i class="tile-badge">${requests}</i>` : ''}`;
+  };
+  renderProgress();
+  const refreshProgress = async () => { await vm.loadProgress(); renderProgress(); };
+  window.addEventListener('kuizzler:reward', refreshProgress);
+  window.addEventListener('kuizzler:friends', refreshProgress);
+  window.addEventListener('kuizzler:progress', refreshProgress);
+  const unsubPresence = presence.subscribe((t) => { if (t === 'online' || t === 'synced') renderProgress(); });
 
   const hero = el.querySelector('.hero');
   const bubble = el.querySelector('.bubble');
@@ -181,5 +227,10 @@ export async function HomeView(el) {
   });
   vm.startPolling();
 
-  return () => { off(); unsub(); vm.dispose(); clearTimeout(pokeTimer); };
+  return () => {
+    off(); unsub(); vm.dispose(); clearTimeout(pokeTimer); unsubPresence();
+    window.removeEventListener('kuizzler:reward', refreshProgress);
+    window.removeEventListener('kuizzler:friends', refreshProgress);
+    window.removeEventListener('kuizzler:progress', refreshProgress);
+  };
 }

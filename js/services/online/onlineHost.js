@@ -34,7 +34,7 @@ export class OnlineHost extends ViewModel {
       code: randomCode(),
       phase: 'lobby',
       settings: { timeMode: TimeMode.normalize(timeMode), categories: categories ?? [] },
-      players: [{ id: HOST_ID, name: profile.name, avatar: profile.avatar, color: profile.color, isHost: true }],
+      players: [{ id: HOST_ID, name: profile.name, avatar: profile.avatar, color: profile.color, code: profile.code ?? null, rankId: profile.rankId ?? null, isHost: true }],
       game: null,
       revealStep: -1,
       createdAt: Date.now(),
@@ -123,9 +123,9 @@ export class OnlineHost extends ViewModel {
     if (!existing) {
       if (this.data.phase !== 'lobby') { this.#send(conn, { t: 'error', reason: 'started' }); return null; }
       if (this.data.players.length >= MAX_ONLINE_PLAYERS) { this.#send(conn, { t: 'error', reason: 'full' }); return null; }
-      this.data.players.push({ id: pid, name: cleanName(msg.name), avatar: String(msg.avatar || '🙂').slice(0, 4), color: cleanColor(msg.color) });
+      this.data.players.push({ id: pid, name: cleanName(msg.name), avatar: String(msg.avatar || '🙂').slice(0, 4), color: cleanColor(msg.color), ...cleanIdentity(msg) });
     } else if (this.data.phase === 'lobby') {
-      Object.assign(existing, { name: cleanName(msg.name), avatar: String(msg.avatar || existing.avatar).slice(0, 4), color: cleanColor(msg.color) });
+      Object.assign(existing, { name: cleanName(msg.name), avatar: String(msg.avatar || existing.avatar).slice(0, 4), color: cleanColor(msg.color), ...cleanIdentity(msg) });
     }
     const old = this.conns.get(pid);
     if (old && old !== conn) try { old.close(); } catch { /* ignore */ }
@@ -308,6 +308,13 @@ export class OnlineHost extends ViewModel {
 
 function cleanName(n) {
   return String(n ?? '').trim().slice(0, 14) || 'Gast';
+}
+/** Freundescode & Rang (nur Anzeige) */
+function cleanIdentity(msg) {
+  return {
+    code: /^[A-Z0-9]{6}$/.test(String(msg.code)) ? msg.code : null,
+    rankId: /^[a-z]{2,16}$/.test(String(msg.rankId)) ? msg.rankId : null,
+  };
 }
 function cleanColor(c) {
   return /^#[0-9a-fA-F]{6}$/.test(String(c)) ? c : '#6c4cff';

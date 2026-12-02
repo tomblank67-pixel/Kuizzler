@@ -6,6 +6,12 @@ Quiz-Duelle mit Allgemeinwissen & Schätzfragen – als installierbare Web-App (
 Auf dem iPhone in Safari öffnen → **Teilen** → **„Zum Home-Bildschirm“**. Danach startet Kuizzler im Vollbild wie eine App und funktioniert auch offline.
 
 ## Features
+- **Konten & Login:** Mehrere Konten pro Gerät (Name, Avatar, Farbe, optionale PIN), Abmelden/Wechseln, Backup-Datei zum Umziehen auf ein neues Handy.
+- **Gehirnpunkte 🧠 & Ränge:** Gehirnzelle → Neuron → Denker → Schlaumeier → Professor → Genie → Mastermind → Kuizzler-Legende. Punkte für Login, Tagesquiz, Missionen, Duelle, Online- und Party-Runden; Rangaufstieg mit Feier-Animation.
+- **Streaks & Login-Kalender:** Täglicher Login-Bonus (10–60 🧠, steigt mit der Serie), Login- und Tagesquiz-Streaks, 5-Wochen-Kalender im Profil.
+- **Tagesquiz:** Jeden Tag 10 neue Zufallsfragen – für alle gleich (Startwert = Datum), ein Versuch, Emoji-Ergebnis zum Teilen, Vergleich mit Freunden.
+- **Tagesmissionen:** 3 tägliche Aufgaben (z. B. „Lande 3 Schätz-Treffer“) mit je +50 🧠 und Bonus für alle drei.
+- **Freunde:** Freundescode/QR/Link, Anfragen annehmen, Online-Status, Profil-Abgleich (Rang, Punkte, Streaks, Tagesquiz), Bilanz „Siege – Niederlagen“ aus gemeinsamen Online-Runden, Einladungen in Online-Räume, Freundes-Rangliste.
 - **Online mit Freunden (jeder am eigenen Handy):** Einer erstellt einen Raum (4-stelliger Code + QR-Code), bis zu 8 Spieler treten bei. Alle spielen gleichzeitig dieselben 10 Fragen, sehen live, wer wie weit ist, und die Auswertung läuft auf allen Handys synchron – der Host schaltet weiter. Verbindung per WebRTC (PeerJS): kein eigener Server und kein Konto nötig, automatisches Wiederverbinden nach Sperrbildschirm.
 - **Kategorien:** 10 Kategorien (Geografie, Geschichte, Wissenschaft & Technik, Natur & Tiere, Film/Musik/Kunst, Sport & Spiele, Essen & Trinken, Weltall, Körper & Gesundheit, Sprache & Literatur) mit über 1.100 Fragen (je Kategorie 100+) – frei kombinierbar oder komplett zufällig, in allen Modi.
 - **Duell (10 Fragen):** 6–7 Multiple-Choice + 3–4 Schätzfragen (Slider, „näher dran = mehr Punkte“), zufällig aus über 1.100 Fragen; schon gespielte Fragen kommen erst wieder, wenn alle anderen durch sind.
@@ -28,11 +34,12 @@ js/core/        router.js, viewModel.js (Observable-Basis), dom.js (Helfer)
 js/models/      models.js  → Question, DuelMatch, PlayerStats, TimeMode, HeadToHeadRecord
 js/data/        questions.js + questions/<kategorie>.js (1.141 Fragen), players.js (Mock-Gegner)
 js/services/    backend.js (Schnittstelle) · mockBackend.js (simulierter Server)
-                online/ → transport.js (PeerJS), onlineHost.js, onlineClient.js, session.js
+                online/ → transport.js (PeerJS), onlineHost.js, onlineClient.js, session.js, presence.js (Freunde)
+                accounts.js (Konten), progression.js (Gehirnpunkte/Ränge/Streaks/Missionen), daily.js (Tagesquiz)
                 scoring.js · bot.js · stats.js · storage.js · haptics.js
 js/viewmodels/  duelPlay, reveal, multiRevealModel, home, stats/leaderboard
 vendor/         peerjs.min.js, qrcode.mjs (beide MIT-Lizenz)
-js/views/       home, setup, play, wait, reveal, party, online, multiReveal (Mehrspieler-Auswertung), stats (+H2H-Detail), leaderboard, settings
+js/views/       home, login, profile, friends, daily, setup, play, wait, reveal, party, online, multiReveal, stats (+H2H-Detail), leaderboard, settings
 js/ui/          mascot.js, background.js (Himmel/Wolken/Erde), components.js
 ```
 

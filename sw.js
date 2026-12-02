@@ -1,5 +1,5 @@
 /* Kuizzler Service Worker – Offline-Support (Network-first, Cache als Fallback) */
-const CACHE = 'kuizzler-v4';
+const CACHE = 'kuizzler-v5';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'assets/icon.svg', 'assets/icon-180.png', 'assets/icon-192.png', 'assets/icon-512.png',
@@ -8,6 +8,8 @@ const ASSETS = [
   'js/data/questions/_helpers.js', 'js/data/questions/geo.js', 'js/data/questions/hist.js', 'js/data/questions/sci.js',
   'js/data/questions/nature.js', 'js/data/questions/culture.js', 'js/data/questions/sport.js', 'js/data/questions/food.js',
   'js/data/questions/space.js', 'js/data/questions/body.js', 'js/data/questions/lit.js', 'js/services/questionHistory.js',
+  'js/services/accounts.js', 'js/services/progression.js', 'js/services/daily.js', 'js/services/online/presence.js',
+  'js/views/login.js', 'js/views/profile.js', 'js/views/friends.js', 'js/views/daily.js', 'js/ui/notifications.js',
   'js/services/backend.js', 'js/services/mockBackend.js', 'js/services/storage.js', 'js/services/scoring.js',
   'js/services/bot.js', 'js/services/stats.js', 'js/services/haptics.js',
   'js/ui/mascot.js', 'js/ui/background.js', 'js/ui/components.js',

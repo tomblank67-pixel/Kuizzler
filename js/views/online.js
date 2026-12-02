@@ -20,6 +20,9 @@ import { avatar, topbar, bindTimePicker, bindCategoryPicker, categoryLabel, conf
 import { esc, onAction, toast } from '../core/dom.js';
 import { navigate } from '../core/router.js';
 import { TimeMode } from '../models/models.js';
+import { rankById } from '../services/progression.js';
+import { presence } from '../services/online/presence.js';
+import { openInviteSheet } from './friends.js';
 
 const PLAYER_COLORS = ['#6c4cff', '#ff8a3d', '#22c55e', '#ec4899', '#2fb4ff', '#eab308', '#14b8a6', '#f43f5e'];
 
@@ -46,7 +49,9 @@ async function saveProfileFromForm(el) {
   const av = el.querySelector('.av-opt.active')?.dataset.a;
   const current = await backend.getProfile();
   const color = current.color && current.color !== '#6c4cff' ? current.color : PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)];
-  return backend.updateProfile({ name, avatar: av ?? current.avatar, color });
+  const p = await backend.updateProfile({ name, avatar: av ?? current.avatar, color });
+  const prog = await backend.getProgress();
+  return { ...p, rankId: prog.rank.rank.id };
 }
 
 const avatarAction = (el) => (t) => {
@@ -168,19 +173,34 @@ function qrSVG(text) {
   return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
 }
 
+/** Freundes-Status pro Freundescode (für „＋ Freund“-Knöpfe) */
+let friendStatus = new Map();
+async function refreshFriendStatus() {
+  friendStatus = new Map((await backend.getFriends()).map((f) => [f.code, f.status]));
+}
+
+function friendButton(p, meId) {
+  if (!p.code || p.id === meId) return '';
+  const st = friendStatus.get(p.code);
+  if (st === 'friend') return '<em class="badge friend">🤝 Freund</em>';
+  if (st === 'outgoing') return '<em class="badge">⏳ angefragt</em>';
+  return `<button class="chip small add-friend" data-action="add-friend" data-code="${esc(p.code)}" data-name="${esc(p.name)}" data-avatar="${esc(p.avatar)}" data-color="${esc(p.color)}">＋ Freund</button>`;
+}
+
 function playerRow(p, state, meId, { showProgress = false, canDrop = false } = {}) {
   const pct = Math.round(((p.answered ?? 0) / 10) * 100);
+  const rank = p.rankId ? rankById(p.rankId) : null;
   return `
     <div class="room-player ${p.connected ? '' : 'offline'} ${p.id === meId ? 'me' : ''}">
       ${avatar(p, 40)}
       <span class="rp-info">
-        <b>${esc(p.name)}${p.id === meId ? ' <em class="badge">Du</em>' : ''}${p.isHost ? ' <em class="badge host">👑 Host</em>' : ''}</b>
+        <b>${rank ? `<span class="rank-mini" title="${esc(rank.name)}">${rank.icon}</span> ` : ''}${esc(p.name)}${p.id === meId ? ' <em class="badge">Du</em>' : ''}${p.isHost ? ' <em class="badge host">👑 Host</em>' : ''}</b>
         ${showProgress && p.participating ? `
           <span class="rp-progress"><i style="width:${pct}%"></i></span>
           <small>${p.finished ? '✅ Fertig – Antworten versiegelt' : `${p.answered ?? 0}/10 beantwortet`}${p.connected ? '' : ' · 📵 getrennt'}</small>`
           : `<small>${p.connected ? '🟢 verbunden' : '📵 getrennt – verbindet neu…'}${showProgress && !p.participating ? ' · schaut zu' : ''}</small>`}
       </span>
-      ${canDrop && !p.finished && !p.connected && p.participating && p.id !== meId ? `<button class="btn-danger small-btn" data-action="drop" data-id="${esc(p.id)}">Ohne weiter</button>` : ''}
+      ${canDrop && !p.finished && !p.connected && p.participating && p.id !== meId ? `<button class="btn-danger small-btn" data-action="drop" data-id="${esc(p.id)}">Ohne weiter</button>` : friendButton(p, meId)}
     </div>`;
 }
 
@@ -269,7 +289,10 @@ export async function OnlineRoomView(el) {
           <div class="code-letters" data-code></div>
           <div class="qr" data-qr></div>
           <p class="muted small">Mit der Handy-Kamera scannen – oder in Kuizzler unter <b>„Online“</b> den Code eingeben.</p>
-          <button class="btn-secondary" data-action="share">🔗 Einladung teilen</button>
+          <div class="room-invite-btns">
+            <button class="btn-secondary" data-action="share">🔗 Link teilen</button>
+            <button class="btn-secondary" data-action="invite-friends">📨 Freunde einladen</button>
+          </div>
         </div>
         <h3 class="section-title" data-count></h3>
         <div class="list" data-players></div>
@@ -412,6 +435,11 @@ export async function OnlineRoomView(el) {
       });
     }
     reveal.goTo(st.revealStep);
+    if (st.revealStep >= st.game.questions.length) {
+      // Erst am Ende werten – sonst würden Toasts das Ergebnis verraten
+      const players = st.game.participants.map((id) => st.players.find((p) => p.id === id)).filter(Boolean);
+      backend.recordOnlineResult({ gameId: st.game.id, players, questions: st.game.questions, results: st.game.results, myId: s.myId });
+    }
   };
 
   // ───────── Zentrale Update-Funktion ─────────
@@ -443,8 +471,22 @@ export async function OnlineRoomView(el) {
     update();
   });
 
+  await refreshFriendStatus();
+  const onFriends = async () => { await refreshFriendStatus(); if (mode !== 'play' && mode !== 'reveal') update(); };
+  window.addEventListener('kuizzler:friends', onFriends);
+
   const off = onAction(el, {
     leave,
+    'add-friend': async (t) => {
+      const d = t.dataset;
+      t.disabled = true;
+      haptics.selection();
+      const res = await presence.requestFriend(d.code, { code: d.code, name: d.name, avatar: d.avatar, color: d.color });
+      toast(res === 'accepted' ? `🤝 Ihr seid jetzt Freunde!` : `📨 Anfrage an ${d.name} gesendet`);
+      await refreshFriendStatus();
+      update();
+    },
+    'invite-friends': () => openInviteSheet(s.state.code),
     share: async () => {
       const url = joinUrl(s.state.code);
       const text = `Komm in meinen Kuizzler-Raum! Code: ${s.state.code}`;
@@ -467,5 +509,5 @@ export async function OnlineRoomView(el) {
   });
 
   update();
-  return () => { unsub(); off(); teardown(); };
+  return () => { unsub(); off(); teardown(); window.removeEventListener('kuizzler:friends', onFriends); };
 }

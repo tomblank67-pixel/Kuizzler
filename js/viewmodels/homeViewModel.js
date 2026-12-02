@@ -15,12 +15,19 @@ export class HomeViewModel extends ViewModel {
       this.backend.getSettings(),
       this.backend.listMatches(),
       this.backend.getPlayerStats(),
-      this.backend.getLeaderboard('global', 'points'),
+      this.backend.getLeaderboard('global', 'bp'),
       this.backend.listParties(),
     ]);
     Object.assign(this, { profile, settings, matches, stats, parties });
+    await this.loadProgress();
     this.rank = board.find((e) => e.isMe)?.rank ?? '–';
     this._signature = this.#sig(matches);
+  }
+
+  async loadProgress() {
+    const [progress, friends] = await Promise.all([this.backend.getProgress(), this.backend.getFriends()]);
+    this.progress = progress;
+    this.friends = friends;
   }
 
   #sig(matches) {

@@ -5,9 +5,9 @@ import { avatar, topbar } from '../ui/components.js';
 import { esc, fmt, pct, onAction } from '../core/dom.js';
 
 const SCOPES = [['global', '🌍 Global'], ['friends', '👫 Freunde'], ['week', '📅 Woche']];
-const METRICS = [['points', 'Punkte'], ['winRate', 'Siegquote'], ['estimate', '🎯 Schätz-Meister']];
+const METRICS = [['bp', '🧠 Gehirnpunkte'], ['points', 'Punkte'], ['winRate', 'Siegquote'], ['estimate', '🎯 Schätz-Meister']];
 
-const formatValue = (metric, v) => (metric === 'points' ? fmt(v) : pct(v));
+const formatValue = (metric, v) => (metric === 'bp' ? `${fmt(v)} 🧠` : metric === 'points' ? fmt(v) : pct(v));
 const medal = (rank) => ({ 1: '🥇', 2: '🥈', 3: '🥉' }[rank] ?? rank);
 
 function podium(entries, metric) {
@@ -27,7 +27,10 @@ function podium(entries, metric) {
 }
 
 function listHTML(vm) {
-  const rest = vm.entries.slice(3);
+  if (vm.scope === 'friends' && vm.entries.length < 2) {
+    return `<div class="card center"><p>Hier erscheinen deine echten Freunde mit ihren Gehirnpunkten und Rängen.</p><a class="btn-primary" href="#/friends">🤝 Freunde hinzufügen</a></div>`;
+  }
+  const rest = vm.entries.length >= 3 ? vm.entries.slice(3) : vm.entries;
   return `
     ${podium(vm.entries, vm.metric)}
     <div class="list lb-list">
@@ -35,7 +38,7 @@ function listHTML(vm) {
         <div class="lb-row ${e.isMe ? 'me' : ''}">
           <span class="lb-rank">${e.rank}</span>
           ${avatar(e, 38)}
-          <span class="lb-name"><b>${esc(e.isMe ? (e.name === 'Du' ? 'Du' : `${e.name} (Du)`) : e.name)}</b><small>${e.duels} Duelle</small></span>
+          <span class="lb-name"><b>${esc(e.isMe ? (e.name === 'Du' ? 'Du' : `${e.name} (Du)`) : e.name)}</b><small>${e.rankInfo ? `${e.rankInfo.icon} ${esc(e.rankInfo.name)}` : ''}${vm.metric === 'bp' ? '' : ` · ${e.duels} Duelle`}</small></span>
           <span class="lb-value">${formatValue(vm.metric, e.value)}</span>
         </div>`).join('')}
     </div>
@@ -56,10 +59,10 @@ export async function LeaderboardView(el) {
     el.querySelector('[data-list]').innerHTML = listHTML(vm);
   };
   const unsub = vm.subscribe(sync);
-  await vm.load();
   const off = onAction(el, {
     scope: (t) => { haptics.selection(); vm.setScope(t.dataset.k); },
     metric: (t) => { haptics.selection(); vm.setMetric(t.dataset.k); },
   });
+  await vm.load();
   return () => { unsub(); off(); };
 }

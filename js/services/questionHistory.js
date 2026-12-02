@@ -3,14 +3,16 @@
  * Neue Spiele ziehen zuerst ungesehene Fragen. Erst wenn alle Fragen
  * einer Auswahl (z. B. einer Kategorie) durch sind, beginnt ein neuer Durchlauf.
  */
-const KEY = 'kuizzler.seenQuestions';
+import { accounts } from './accounts.js';
+
+const key = () => accounts.storageKey('kuizzler.seenQuestions');
 
 function load() {
-  try { return new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { return new Set(); }
+  try { return new Set(JSON.parse(localStorage.getItem(key()) || '[]')); } catch { return new Set(); }
 }
 
 function save(set) {
-  try { localStorage.setItem(KEY, JSON.stringify([...set])); } catch { /* Speicher voll – egal */ }
+  try { localStorage.setItem(key(), JSON.stringify([...set])); } catch { /* Speicher voll – egal */ }
 }
 
 export const questionHistory = {
@@ -27,5 +29,5 @@ export const questionHistory = {
     save(s);
   },
   count: () => load().size,
-  reset: () => localStorage.removeItem(KEY),
+  reset: () => localStorage.removeItem(key()),
 };

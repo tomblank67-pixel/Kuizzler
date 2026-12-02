@@ -29,6 +29,8 @@ function iosTick() {
 
 function fire(pattern, iosTicks = 1) {
   if (!enabled) return;
+  // Browser erlauben Vibration erst nach der ersten Berührung
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   if (canVibrate) {
     navigator.vibrate(pattern);
     return;

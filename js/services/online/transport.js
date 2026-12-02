@@ -6,6 +6,8 @@
  * Eigener Vermittlungsserver (optional): localStorage 'kuizzler.peerServer' =
  *   {"host":"meinserver.de","port":443,"path":"/","secure":true}
  */
+import { accounts } from '../accounts.js';
+
 export const ROOM_PREFIX = 'kuizzler-v1-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O, 1/I
 
@@ -25,6 +27,8 @@ export function randomId() {
 
 /** Dauerhafte Geräte-Spieler-ID (für Wiederverbinden nach Sperrbildschirm/Reload) */
 export function deviceId() {
+  const acc = accounts.active();
+  if (acc) return acc.id; // eingeloggt: Spieler-ID = Konto
   let id = localStorage.getItem('kuizzler.deviceId');
   if (!id) { id = randomId(); localStorage.setItem('kuizzler.deviceId', id); }
   return id;

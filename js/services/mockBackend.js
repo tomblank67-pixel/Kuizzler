@@ -16,6 +16,10 @@ import { scoreAnswers } from './scoring.js';
 import { questionHistory } from './questionHistory.js';
 import { simulateAnswers } from './bot.js';
 import { computePlayerStats, computeHeadToHead, computeWeekly, matchTotals } from './stats.js';
+import { accounts } from './accounts.js';
+import * as P from './progression.js';
+import { dailyQuestions, emojiRow } from './daily.js';
+import { HIT_THRESHOLD, sumPoints } from './scoring.js';
 
 export const QUESTIONS_PER_DUEL = 10;
 const ME = 'me';
@@ -84,11 +88,28 @@ const publicPlayer = (p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: 
 export class MockDuelBackend {
   constructor() {
     this.state = storage.load();
+    this.account = accounts.active();
+    if (!this.account) return; // nicht eingeloggt → Login-Bildschirm
+    // Profil immer aus dem Konto übernehmen (Name, Avatar, Farbe, Freundescode)
+    const { name, avatar, color, code } = this.account;
+    this.state.profile = { ...this.state.profile, id: ME, name, avatar, color, code };
     if (!this.state.seeded) this.#seed();
+    else this.#commit();
   }
 
   #commit() {
     storage.save(this.state);
+  }
+
+  /** Belohnungen an die Oberfläche melden (Toast / Rangaufstieg) */
+  #emit(rewards) {
+    const list = (Array.isArray(rewards) ? rewards : [rewards]).filter(Boolean);
+    for (const r of list) window.dispatchEvent(new CustomEvent('kuizzler:reward', { detail: r }));
+    return list;
+  }
+
+  #emitFriends() {
+    window.dispatchEvent(new CustomEvent('kuizzler:friends'));
   }
 
   #me() {
@@ -178,6 +199,7 @@ export class MockDuelBackend {
 
   async updateProfile(patch) {
     this.state.profile = { ...this.state.profile, ...patch, id: ME };
+    if (this.account) this.account = accounts.update(this.account.id, patch) ?? this.account;
     // Name/Avatar auch in offenen Matches aktualisieren
     for (const m of this.state.matches) m.players.me = this.#me();
     this.#commit();
@@ -268,6 +290,7 @@ export class MockDuelBackend {
     if (m.status === MatchStatus.READY_TO_REVEAL) {
       m.status = MatchStatus.REVEALED;
       m.result = this.#result(m);
+      this.#onDuelFinished(m);
       this.#commit();
     }
     return this.#view(m);
@@ -293,10 +316,11 @@ export class MockDuelBackend {
    * @param {'global'|'friends'|'week'} scope
    * @param {'points'|'winRate'|'estimate'} metric
    */
-  async getLeaderboard(scope = 'global', metric = 'points') {
+  async getLeaderboard(scope = 'global', metric = 'bp') {
     await latency(60);
     const stats = computePlayerStats(this.state.matches);
     const weekly = computeWeekly(this.state.matches);
+    const pr = this.state.progress;
     const me = {
       ...this.#me(),
       isMe: true,
@@ -305,23 +329,44 @@ export class MockDuelBackend {
       duels: stats.duels,
       wins: stats.wins,
       estimateAccuracy: stats.estimateAccuracy,
-      weekly,
+      bp: pr.bp,
+      weekly: { ...weekly, bp: P.bpSince(pr, 7) },
     };
-    const others = OPPONENTS.map((o) => ({ ...publicPlayer(o), isMe: false, isFriend: o.isFriend, ...o.base }));
-    let pool = [me, ...others];
-    if (scope === 'friends') pool = pool.filter((p) => p.isFriend);
+    let pool;
+    if (scope === 'friends') {
+      // Echte Freunde (Daten aus ihrer zuletzt empfangenen Profilkarte)
+      const friends = Object.values(this.state.friends).filter((f) => f.status === 'friend').map((f) => {
+        const c = f.card ?? {};
+        const st = c.stats ?? {};
+        return {
+          id: f.code, name: c.name ?? f.name, avatar: c.avatar ?? f.avatar, color: c.color ?? f.color, isMe: false, isRealFriend: true,
+          totalPoints: st.totalPoints ?? 0, duels: st.duels ?? 0, wins: st.wins ?? 0, estimateAccuracy: st.estimateAccuracy ?? 0,
+          bp: c.bp ?? 0, weekly: { points: 0, duels: 0, wins: 0, bp: c.bpWeek ?? 0 },
+        };
+      });
+      pool = [me, ...friends];
+    } else {
+      const others = OPPONENTS.map((o) => ({
+        ...publicPlayer(o), isMe: false, isFriend: o.isFriend, ...o.base,
+        bp: Math.round(o.base.totalPoints / 25),
+        weekly: { ...o.base.weekly, bp: Math.round(o.base.weekly.points / 12) },
+      }));
+      pool = [me, ...others];
+    }
 
     const valueOf = (p) => {
       const src = scope === 'week' ? p.weekly : p;
+      if (metric === 'bp') return scope === 'week' ? p.weekly.bp : p.bp;
       if (metric === 'winRate') return src.duels ? src.wins / src.duels : 0;
       if (metric === 'estimate') return p.estimateAccuracy;
       return scope === 'week' ? p.weekly.points : p.totalPoints;
     };
     return pool
       .map((p) => ({
-        id: p.id, name: p.name, avatar: p.avatar, color: p.color, isMe: p.isMe,
+        id: p.id, name: p.name, avatar: p.avatar, color: p.color, isMe: p.isMe, isRealFriend: !!p.isRealFriend,
         value: valueOf(p),
         duels: scope === 'week' ? p.weekly.duels : p.duels,
+        rankInfo: P.rankFor(scope === 'week' ? p.bp : p.bp).rank,
       }))
       .sort((a, b) => b.value - a.value)
       .map((e, i) => ({ ...e, rank: i + 1 }));
@@ -400,6 +445,8 @@ export class MockDuelBackend {
     const p = this.#findParty(id);
     if (p && p.status === PartyStatus.READY_TO_REVEAL) {
       p.status = PartyStatus.REVEALED;
+      const pr = this.state.progress;
+      this.#emit([P.award(pr, 20, 'Party-Runde gespielt', '🎉'), ...P.track(pr, 'party_finished')]);
       this.#commit();
     }
   }
@@ -409,10 +456,241 @@ export class MockDuelBackend {
     this.#commit();
   }
 
+  // ───────────────────────── Gehirnpunkte & Fortschritt ─────────────────────────
+  #onDuelFinished(m) {
+    const pr = this.state.progress;
+    const t = matchTotals(m);
+    const mine = m.answers[ME] ?? [];
+    const won = t.me > t.opp;
+    const correct = mine.filter((a) => a.correct).length;
+    const estHits = mine.filter((a) => a.correct && m.questions.find((q) => q.id === a.questionId)?.type === QuestionType.ESTIMATE).length;
+    const rewards = [P.award(pr, t.me / 10 + (won ? 30 : t.me === t.opp ? 10 : 0), `Duell gegen ${m.players.opponent.name}${won ? ' gewonnen' : ''}`, won ? '🏆' : '⚔️')];
+    rewards.push(...P.track(pr, 'duel_finished', { won, points: t.me, correct, estHits }));
+    this.#emit(rewards);
+  }
+
+  async getProgress() {
+    await latency(10);
+    const pr = this.state.progress;
+    const missions = P.missionView(pr);
+    this.#commit();
+    return {
+      bp: pr.bp,
+      rank: P.rankFor(pr.bp),
+      ledger: pr.ledger.slice(0, 20),
+      loginDays: pr.loginDays.slice(-60),
+      loginStreak: P.loginStreak(pr),
+      bestLoginStreak: pr.bestLoginStreak,
+      dailyStreak: P.dailyStreak(pr),
+      bestDailyStreak: pr.bestDailyStreak,
+      dailyDays: Object.keys(pr.daily),
+      todayDaily: pr.daily[P.dateKey()] ?? null,
+      missions,
+      bpWeek: P.bpSince(pr, 7),
+    };
+  }
+
+  /** Erster Besuch des Tages → Login-Bonus */
+  async claimLogin() {
+    if (!this.account) return null;
+    const res = P.claimLogin(this.state.progress);
+    if (res) { this.#commit(); }
+    return res;
+  }
+
+  // ───────────────────────── Tagesquiz ─────────────────────────
+  async getDaily(key = P.dateKey()) {
+    await latency(20);
+    const pr = this.state.progress;
+    const played = pr.daily[key] ?? null;
+    const questions = dailyQuestions(key);
+    return {
+      key,
+      played: played ? clone(played) : null,
+      questions: played ? questions : questions.map(({ correctIndex, answer, tolerance, fact, ...rest }) => rest),
+      progress: pr.dailyProgress[key] ?? [],
+      streak: P.dailyStreak(pr),
+      bestStreak: pr.bestDailyStreak,
+    };
+  }
+
+  async saveDailyProgress(key, rawAnswers) {
+    const pr = this.state.progress;
+    if (pr.daily[key]) return;
+    pr.dailyProgress = { [key]: clone(rawAnswers) };
+    this.#commit();
+  }
+
+  async submitDaily(key, rawAnswers) {
+    await latency(150);
+    const pr = this.state.progress;
+    if (!pr.daily[key]) {
+      const questions = dailyQuestions(key);
+      const answers = scoreAnswers(questions, rawAnswers);
+      const score = sumPoints(answers);
+      const correct = answers.filter((a) => a.correct).length;
+      const estHits = answers.filter((a) => a.correct && questions.find((q) => q.id === a.questionId)?.type === QuestionType.ESTIMATE).length;
+      pr.daily[key] = { score, correct, total: questions.length, answers, row: emojiRow(answers), finishedAt: Date.now() };
+      pr.dailyProgress = {};
+      const streak = P.dailyStreak(pr);
+      pr.bestDailyStreak = Math.max(pr.bestDailyStreak, streak);
+      const rewards = [P.award(pr, score / 5, 'Tagesquiz gespielt', '📅')];
+      if (correct === questions.length) rewards.push(P.award(pr, 100, 'Tagesquiz: alles richtig!', '💯'));
+      if (streak > 1) rewards.push(P.award(pr, Math.min(10 * streak, 100), `Tagesquiz-Streak: ${streak} Tage`, '🔥'));
+      rewards.push(...P.track(pr, 'daily_finished', { points: score, correct, estHits }));
+      pr.daily[key].bp = rewards.filter(Boolean).reduce((s, r) => s + r.amount, 0);
+      this.#commit();
+      this.#emit(rewards);
+    }
+    return this.getDaily(key);
+  }
+
+  // ───────────────────────── Online-Runden werten ─────────────────────────
+  /**
+   * Wertet eine Online-Runde einmalig aus: Gehirnpunkte, Missionen und
+   * Bilanz gegen jeden Mitspieler (über dessen Freundescode).
+   */
+  async recordOnlineResult({ gameId, players, questions, results, myId }) {
+    const pr = this.state.progress;
+    if (!gameId || pr.onlineGames.includes(gameId) || !results?.[myId]) return [];
+    pr.onlineGames = [gameId, ...pr.onlineGames].slice(0, 100);
+    const totals = Object.fromEntries(players.map((p) => [p.id, sumPoints(results[p.id])]));
+    const mine = totals[myId];
+    const place = 1 + players.filter((p) => totals[p.id] > mine).length;
+    const won = place === 1 && players.filter((p) => totals[p.id] === mine).length === 1;
+    const myAnswers = results[myId];
+    const correct = myAnswers.filter((a) => a.correct).length;
+    const estHits = myAnswers.filter((a) => a.correct && questions.find((q) => q.id === a.questionId)?.type === QuestionType.ESTIMATE).length;
+    const placeBonus = [40, 20, 10][place - 1] ?? 5;
+    const rewards = [P.award(pr, mine / 10 + placeBonus, `Online-Runde: Platz ${place} von ${players.length}`, place === 1 ? '🥇' : '🌐')];
+    rewards.push(...P.track(pr, 'online_finished', { won, points: mine, correct, estHits }));
+    for (const p of players) {
+      if (p.id === myId || !p.code) continue;
+      const outcome = mine > totals[p.id] ? 'win' : mine < totals[p.id] ? 'loss' : 'draw';
+      P.recordPeer(pr, p, outcome, gameId);
+    }
+    this.#commit();
+    return this.#emit(rewards);
+  }
+
+  // ───────────────────────── Freunde ─────────────────────────
+  /** Öffentliche Profilkarte, die Freunde von mir sehen */
+  async getMyCard() {
+    const pr = this.state.progress;
+    const stats = computePlayerStats(this.state.matches);
+    const today = P.dateKey();
+    const d = pr.daily[today];
+    return {
+      code: this.account?.code,
+      name: this.state.profile.name,
+      avatar: this.state.profile.avatar,
+      color: this.state.profile.color,
+      bp: pr.bp,
+      bpWeek: P.bpSince(pr, 7),
+      rankId: P.rankFor(pr.bp).rank.id,
+      loginStreak: P.loginStreak(pr),
+      dailyStreak: P.dailyStreak(pr),
+      daily: d ? { date: today, score: d.score, correct: d.correct, row: d.row } : null,
+      stats: { duels: stats.duels, wins: stats.wins, winRate: stats.winRate, totalPoints: stats.totalPoints, estimateAccuracy: stats.estimateAccuracy },
+      ts: Date.now(),
+    };
+  }
+
+  async getFriends() {
+    const pr = this.state.progress;
+    return Object.values(this.state.friends)
+      .map((f) => ({ ...clone(f), record: pr.peers[f.code] ? clone(pr.peers[f.code]) : null }))
+      .sort((a, b) => (b.status === 'incoming') - (a.status === 'incoming') || (b.card?.bp ?? 0) - (a.card?.bp ?? 0));
+  }
+
+  async getFriend(code) {
+    return (await this.getFriends()).find((f) => f.code === code) ?? null;
+  }
+
+  /** Bilanz gegen einen Mitspieler (auch wenn noch kein Freund) */
+  async getPeerRecord(code) {
+    const r = this.state.progress.peers[code];
+    return r ? clone(r) : null;
+  }
+
+  #applyCard(f, card) {
+    if (!card) return;
+    f.card = clone(card);
+    f.name = card.name ?? f.name;
+    f.avatar = card.avatar ?? f.avatar;
+    f.color = card.color ?? f.color;
+    f.lastSeen = Date.now();
+  }
+
+  /** Eigene Freundschaftsanfrage per Code */
+  async requestFriend(code, card = null) {
+    if (code === this.account?.code) throw new Error('Das ist dein eigener Code 😄');
+    const f = this.state.friends[code];
+    if (f?.status === 'friend') return 'friend';
+    if (f?.status === 'incoming') { f.status = 'friend'; f.since = Date.now(); this.#commit(); this.#emitFriends(); return 'accepted'; }
+    this.state.friends[code] = { code, name: card?.name ?? 'Unbekannt', avatar: card?.avatar ?? '❔', color: card?.color ?? '#94a3b8', since: Date.now(), ...(f ?? {}), status: 'outgoing' };
+    this.#applyCard(this.state.friends[code], card);
+    this.#commit();
+    this.#emitFriends();
+    return 'outgoing';
+  }
+
+  /** Eingehende Anfrage (über Presence) */
+  async receiveFriendRequest(card) {
+    const code = card?.code;
+    if (!code || code === this.account?.code) return null;
+    const f = this.state.friends[code];
+    if (f?.status === 'friend') { this.#applyCard(f, card); this.#commit(); return 'friend'; }
+    if (f?.status === 'outgoing') { f.status = 'friend'; f.since = Date.now(); this.#applyCard(f, card); this.#commit(); this.#emitFriends(); return 'accepted'; }
+    this.state.friends[code] = { code, status: 'incoming', since: Date.now() };
+    this.#applyCard(this.state.friends[code], card);
+    this.#commit();
+    this.#emitFriends();
+    return 'incoming';
+  }
+
+  async acceptFriend(code) {
+    const f = this.state.friends[code];
+    if (!f) return;
+    f.status = 'friend';
+    f.since = Date.now();
+    this.#commit();
+    this.#emitFriends();
+  }
+
+  /** Gegenseite hat angenommen */
+  async friendAccepted(card) {
+    const f = this.state.friends[card?.code];
+    if (!f || f.status === 'friend') return;
+    f.status = 'friend';
+    f.since = Date.now();
+    this.#applyCard(f, card);
+    this.#commit();
+    this.#emitFriends();
+  }
+
+  async removeFriend(code) {
+    delete this.state.friends[code];
+    this.#commit();
+    this.#emitFriends();
+  }
+
+  /** Neue Profilkarte eines bekannten Kontakts speichern */
+  async updateCard(card) {
+    const f = this.state.friends[card?.code];
+    if (!f) return;
+    this.#applyCard(f, card);
+    this.#commit();
+  }
+
   async resetAll() {
     storage.clear();
     questionHistory.reset();
     this.state = defaultState();
+    if (this.account) {
+      const { name, avatar, color, code } = this.account;
+      this.state.profile = { ...this.state.profile, name, avatar, color, code };
+    }
     this.#seed();
   }
 }

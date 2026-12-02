@@ -35,7 +35,7 @@ export class LeaderboardViewModel extends ViewModel {
     super();
     this.backend = backend;
     this.scope = 'global';
-    this.metric = 'points';
+    this.metric = 'bp';
     this.entries = [];
   }
 
