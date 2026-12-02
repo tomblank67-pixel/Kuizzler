@@ -1,0 +1,38 @@
+/* Kuizzler Service Worker – Offline-Support (Network-first, Cache als Fallback) */
+const CACHE = 'kuizzler-v1';
+const ASSETS = [
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  'assets/icon.svg', 'assets/icon-180.png', 'assets/icon-192.png', 'assets/icon-512.png',
+  'js/app.js', 'js/core/dom.js', 'js/core/router.js', 'js/core/viewModel.js',
+  'js/models/models.js', 'js/data/questions.js', 'js/data/players.js',
+  'js/services/backend.js', 'js/services/mockBackend.js', 'js/services/storage.js', 'js/services/scoring.js',
+  'js/services/bot.js', 'js/services/stats.js', 'js/services/haptics.js',
+  'js/ui/mascot.js', 'js/ui/background.js', 'js/ui/components.js',
+  'js/viewmodels/duelPlayViewModel.js', 'js/viewmodels/revealViewModel.js', 'js/viewmodels/homeViewModel.js', 'js/viewmodels/statsViewModel.js',
+  'js/views/home.js', 'js/views/setup.js', 'js/views/play.js', 'js/views/wait.js', 'js/views/reveal.js',
+  'js/views/stats.js', 'js/views/leaderboard.js', 'js/views/settings.js',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(
+    fetch(e.request)
+      .then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        return res;
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true })),
+  );
+});

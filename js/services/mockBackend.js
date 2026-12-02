@@ -1,0 +1,311 @@
+/**
+ * MockDuelBackend – simuliert den Server.
+ * ------------------------------------------------------------
+ * Alle Methoden sind async und liefern JSON-taugliche Objekte, damit
+ * später ein echtes Backend (REST/WebSocket) dieselbe Schnittstelle
+ * implementieren kann (siehe backend.js → DuelBackend).
+ *
+ * Geheimhaltung: Solange nicht beide Spieler fertig sind, liefert
+ * getMatch() KEINE Punkte, KEINE Gegner-Antworten und KEINE Lösungen.
+ */
+import { storage, defaultState } from './storage.js';
+import { RAW_QUESTIONS } from '../data/questions.js';
+import { OPPONENTS, opponentById } from '../data/players.js';
+import { createDuelMatch, createQuestion, MatchStatus, QuestionType, TimeMode } from '../models/models.js';
+import { scoreAnswers } from './scoring.js';
+import { simulateAnswers } from './bot.js';
+import { computePlayerStats, computeHeadToHead, computeWeekly, matchTotals } from './stats.js';
+
+export const QUESTIONS_PER_DUEL = 10;
+const ME = 'me';
+const MY_SKILL_FOR_SEED = 0.64;
+
+const latency = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const uid = () =>
+  (globalThis.crypto?.randomUUID?.() ?? `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function materialize(raw) {
+  if (raw.type === QuestionType.MULTIPLE_CHOICE) {
+    const options = shuffle([raw.correct, ...raw.wrong]);
+    return createQuestion({ ...raw, options, correctIndex: options.indexOf(raw.correct) });
+  }
+  return createQuestion(raw);
+}
+
+/** 10 zufällige Fragen: 6–7 Allgemeinwissen + 3–4 Schätzfragen, kürzlich gespielte zuletzt. */
+export function pickQuestions(recentIds = new Set(), n = QUESTIONS_PER_DUEL) {
+  const freshFirst = (list) => {
+    const s = shuffle(list);
+    return [...s.filter((q) => !recentIds.has(q.id)), ...s.filter((q) => recentIds.has(q.id))];
+  };
+  const mc = freshFirst(RAW_QUESTIONS.filter((q) => q.type === QuestionType.MULTIPLE_CHOICE));
+  const est = freshFirst(RAW_QUESTIONS.filter((q) => q.type === QuestionType.ESTIMATE));
+  const nEst = 3 + Math.floor(Math.random() * 2);
+  return shuffle([...mc.slice(0, n - nEst), ...est.slice(0, nEst)]).map(materialize);
+}
+
+const publicPlayer = (p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, isBot: !!p.isBot });
+
+export class MockDuelBackend {
+  constructor() {
+    this.state = storage.load();
+    if (!this.state.seeded) this.#seed();
+  }
+
+  #commit() {
+    storage.save(this.state);
+  }
+
+  #me() {
+    return publicPlayer({ ...this.state.profile, id: ME, isBot: false });
+  }
+
+  /** Ein paar vergangene Duelle, damit Bilanz & Ranglisten nicht leer sind. */
+  #seed() {
+    const plan = ['max', 'max', 'lena', 'jonas', 'max', 'sophie', 'emre', 'lena', 'jonas', 'emre'];
+    const day = 24 * 3600 * 1000;
+    const recent = new Set();
+    plan.forEach((oppId, i) => {
+      const opp = opponentById(oppId);
+      const questions = pickQuestions(recent);
+      const createdAt = Date.now() - (plan.length - i) * 1.7 * day - Math.random() * day;
+      const timeMode = TimeMode.timed([15, 20, 30][i % 3]);
+      const m = createDuelMatch({ id: uid(), questions, timeMode, me: this.#me(), opponent: publicPlayer(opp), createdAt });
+      m.answers[ME] = scoreAnswers(questions, simulateAnswers(questions, MY_SKILL_FOR_SEED, timeMode));
+      m.answers[opp.id] = scoreAnswers(questions, simulateAnswers(questions, opp.skill, timeMode));
+      m.finishedAt[ME] = createdAt + 5 * 60 * 1000;
+      m.finishedAt[opp.id] = createdAt + 3 * 60 * 1000;
+      m.status = MatchStatus.REVEALED;
+      m.result = this.#result(m);
+      m.progress = { [ME]: [], [opp.id]: [] };
+      this.state.matches.push(m);
+    });
+    this.state.seeded = true;
+    this.#commit();
+  }
+
+  #result(m) {
+    const t = matchTotals(m);
+    return { totals: t, winnerId: t.me > t.opp ? ME : t.me < t.opp ? m.players.opponent.id : null };
+  }
+
+  #find(id) {
+    return this.state.matches.find((m) => m.id === id) ?? null;
+  }
+
+  /** Bot-Fortschritt + Statusübergänge („Server-Tick“) */
+  #tick(m) {
+    const oppId = m.players.opponent.id;
+    const now = Date.now();
+    let changed = false;
+    if (!m.finishedAt[oppId] && m.opponentFinishesAt && now >= m.opponentFinishesAt) {
+      m.finishedAt[oppId] = m.opponentFinishesAt;
+      changed = true;
+    }
+    if (m.status !== MatchStatus.REVEALED) {
+      let next = MatchStatus.IN_PROGRESS;
+      if (m.finishedAt[ME] && m.finishedAt[oppId]) next = MatchStatus.READY_TO_REVEAL;
+      else if (m.finishedAt[ME]) next = MatchStatus.WAITING_FOR_OPPONENT;
+      if (next !== m.status) { m.status = next; changed = true; }
+    }
+    return changed;
+  }
+
+  #tickAll() {
+    let changed = false;
+    for (const m of this.state.matches) changed = this.#tick(m) || changed;
+    if (changed) this.#commit();
+  }
+
+  /** Client-Sicht eines Matches – verbirgt alles Geheime bis zum Reveal. */
+  #view(m) {
+    const v = clone(m);
+    const oppId = m.players.opponent.id;
+    const open = m.status === MatchStatus.READY_TO_REVEAL || m.status === MatchStatus.REVEALED;
+    if (!open) {
+      v.answers = { [ME]: null, [oppId]: null };
+      v.questions = v.questions.map(({ correctIndex, answer, tolerance, fact, ...rest }) => rest);
+    }
+    v.myProgress = m.progress?.[ME] ?? [];
+    v.opponentFinished = !!m.finishedAt[oppId];
+    v.myFinished = !!m.finishedAt[ME];
+    // Nur für die Demo: wann der Bot fertig wird (würde ein echter Server nicht verraten)
+    v.demoOpponentEtaMs = !v.opponentFinished && m.opponentFinishesAt ? Math.max(0, m.opponentFinishesAt - Date.now()) : null;
+    delete v.progress;
+    delete v.opponentFinishesAt;
+    delete v.opponentDelayMs;
+    return v;
+  }
+
+  // ───────────────────────── Profil & Einstellungen ─────────────────────────
+  async getProfile() { await latency(10); return clone(this.state.profile); }
+
+  async updateProfile(patch) {
+    this.state.profile = { ...this.state.profile, ...patch, id: ME };
+    // Name/Avatar auch in offenen Matches aktualisieren
+    for (const m of this.state.matches) m.players.me = this.#me();
+    this.#commit();
+    return clone(this.state.profile);
+  }
+
+  async getSettings() { await latency(10); return clone(this.state.settings); }
+
+  async updateSettings(patch) {
+    this.state.settings = { ...this.state.settings, ...patch };
+    if (patch.timeMode) this.state.settings.timeMode = TimeMode.normalize(patch.timeMode);
+    this.#commit();
+    return clone(this.state.settings);
+  }
+
+  // ───────────────────────── Gegner ─────────────────────────
+  async listOpponents() {
+    await latency(30);
+    return OPPONENTS.map((o) => ({ ...publicPlayer(o), isFriend: o.isFriend, tagline: o.tagline }))
+      .sort((a, b) => Number(b.isFriend) - Number(a.isFriend));
+  }
+
+  // ───────────────────────── Duelle ─────────────────────────
+  async createMatch({ opponentId = 'random', timeMode }) {
+    await latency(150);
+    const opp = opponentId === 'random'
+      ? OPPONENTS[Math.floor(Math.random() * OPPONENTS.length)]
+      : opponentById(opponentId);
+    if (!opp) throw new Error('Gegner nicht gefunden');
+
+    const recent = new Set(
+      [...this.state.matches].sort((a, b) => b.createdAt - a.createdAt).slice(0, 2).flatMap((m) => m.questions.map((q) => q.id)),
+    );
+    const questions = pickQuestions(recent);
+    const m = createDuelMatch({ id: uid(), questions, timeMode, me: this.#me(), opponent: publicPlayer(opp) });
+
+    // Der Bot „spielt“ sofort – sein Ergebnis liegt verdeckt auf dem Server.
+    m.answers[opp.id] = scoreAnswers(questions, simulateAnswers(questions, opp.skill, m.timeMode));
+    const alreadyPlayed = Math.random() < 0.5;
+    if (alreadyPlayed) m.finishedAt[opp.id] = Date.now() - Math.round(Math.random() * 60000);
+    else m.opponentDelayMs = 4000 + Math.round(Math.random() * 9000); // wird zeitversetzt fertig
+
+    this.state.matches.push(m);
+    this.#commit();
+    return this.#view(m);
+  }
+
+  async getMatch(id) {
+    await latency(40);
+    const m = this.#find(id);
+    if (!m) return null;
+    if (this.#tick(m)) this.#commit();
+    return this.#view(m);
+  }
+
+  async listMatches() {
+    await latency(40);
+    this.#tickAll();
+    return this.state.matches.map((m) => this.#view(m)).sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  /** Zwischenstand speichern (unbewertet), z. B. wenn die App geschlossen wird. */
+  async saveProgress(id, rawAnswers) {
+    const m = this.#find(id);
+    if (!m || m.finishedAt[ME]) return;
+    m.progress[ME] = clone(rawAnswers);
+    this.#commit();
+  }
+
+  /** Alle Antworten abgeben → Server bewertet, Ergebnis bleibt geheim. */
+  async submitAnswers(id, rawAnswers) {
+    await latency(250);
+    const m = this.#find(id);
+    if (!m) throw new Error('Match nicht gefunden');
+    if (m.finishedAt[ME]) return this.#view(m);
+    m.answers[ME] = scoreAnswers(m.questions, rawAnswers);
+    m.finishedAt[ME] = Date.now();
+    m.progress[ME] = [];
+    const oppId = m.players.opponent.id;
+    if (!m.finishedAt[oppId]) m.opponentFinishesAt = Date.now() + (m.opponentDelayMs ?? 6000);
+    this.#tick(m);
+    this.#commit();
+    return this.#view(m);
+  }
+
+  async markRevealed(id) {
+    const m = this.#find(id);
+    if (!m) return null;
+    this.#tick(m);
+    if (m.status === MatchStatus.READY_TO_REVEAL) {
+      m.status = MatchStatus.REVEALED;
+      m.result = this.#result(m);
+      this.#commit();
+    }
+    return this.#view(m);
+  }
+
+  async deleteMatch(id) {
+    this.state.matches = this.state.matches.filter((m) => m.id !== id);
+    this.#commit();
+  }
+
+  // ───────────────────────── Statistiken ─────────────────────────
+  async getPlayerStats() {
+    await latency(30);
+    return computePlayerStats(this.state.matches);
+  }
+
+  async getHeadToHeadRecords() {
+    await latency(30);
+    return computeHeadToHead(this.state.matches);
+  }
+
+  /**
+   * @param {'global'|'friends'|'week'} scope
+   * @param {'points'|'winRate'|'estimate'} metric
+   */
+  async getLeaderboard(scope = 'global', metric = 'points') {
+    await latency(60);
+    const stats = computePlayerStats(this.state.matches);
+    const weekly = computeWeekly(this.state.matches);
+    const me = {
+      ...this.#me(),
+      isMe: true,
+      isFriend: true,
+      totalPoints: stats.totalPoints,
+      duels: stats.duels,
+      wins: stats.wins,
+      estimateAccuracy: stats.estimateAccuracy,
+      weekly,
+    };
+    const others = OPPONENTS.map((o) => ({ ...publicPlayer(o), isMe: false, isFriend: o.isFriend, ...o.base }));
+    let pool = [me, ...others];
+    if (scope === 'friends') pool = pool.filter((p) => p.isFriend);
+
+    const valueOf = (p) => {
+      const src = scope === 'week' ? p.weekly : p;
+      if (metric === 'winRate') return src.duels ? src.wins / src.duels : 0;
+      if (metric === 'estimate') return p.estimateAccuracy;
+      return scope === 'week' ? p.weekly.points : p.totalPoints;
+    };
+    return pool
+      .map((p) => ({
+        id: p.id, name: p.name, avatar: p.avatar, color: p.color, isMe: p.isMe,
+        value: valueOf(p),
+        duels: scope === 'week' ? p.weekly.duels : p.duels,
+      }))
+      .sort((a, b) => b.value - a.value)
+      .map((e, i) => ({ ...e, rank: i + 1 }));
+  }
+
+  async resetAll() {
+    storage.clear();
+    this.state = defaultState();
+    this.#seed();
+  }
+}
