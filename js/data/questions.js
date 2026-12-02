@@ -1,6 +1,6 @@
 /**
- * Fragenkatalog (Deutsch) – 10 Kategorien, je ≥ 12 Fragen (davon ≥ 4 Schätzfragen),
- * damit auch ein Duell mit nur EINER Kategorie 10 Fragen hat.
+ * Fragenkatalog (Deutsch) – 10 Kategorien, insgesamt über 1.100 Fragen.
+ * Basisfragen stehen hier, die Erweiterungspakete in ./questions/<kategorie>.js.
  *
  * Multiple Choice: `correct` + `wrong` → Optionen werden pro Spiel gemischt.
  * Schätzfragen: `answer`, Slider-Bereich (`min`/`max`/`step`) und `tolerance`
@@ -21,11 +21,22 @@ export const CATEGORIES = [
 
 export const categoryById = (id) => CATEGORIES.find((c) => c.id === id) ?? null;
 
+import geo from './questions/geo.js';
+import hist from './questions/hist.js';
+import sci from './questions/sci.js';
+import nature from './questions/nature.js';
+import culture from './questions/culture.js';
+import sport from './questions/sport.js';
+import food from './questions/food.js';
+import space from './questions/space.js';
+import body from './questions/body.js';
+import lit from './questions/lit.js';
+
 const mc = (id, cat, text, correct, wrong, fact) => ({ id, cat, type: 'multipleChoice', text, correct, wrong, fact });
 const est = (id, cat, text, answer, unit, min, max, step, tolerance, fact, isYear = false) =>
   ({ id, cat, type: 'estimate', text, answer, unit, min, max, step, tolerance, fact, ...(isYear ? { isYear } : {}) });
 
-export const RAW_QUESTIONS = [
+const BASE_QUESTIONS = [
   // ───────────── 🌍 Geografie ─────────────
   mc('geo01', 'geo', 'Was ist die Hauptstadt von Australien?', 'Canberra', ['Sydney', 'Melbourne', 'Perth'], 'Canberra wurde als Kompromiss zwischen Sydney und Melbourne extra als Hauptstadt geplant.'),
   mc('geo02', 'geo', 'Welcher ist der größte Ozean der Erde?', 'Pazifischer Ozean', ['Atlantischer Ozean', 'Indischer Ozean', 'Arktischer Ozean'], 'Der Pazifik ist größer als alle Landflächen der Erde zusammen.'),
@@ -179,4 +190,10 @@ export const RAW_QUESTIONS = [
   est('lit11', 'lit', 'Wie viele Buchstaben hat das deutsche Alphabet (ohne Umlaute und ß)?', 26, 'Buchstaben', 10, 60, 1, 12, 'Mit Ä, Ö, Ü und ß sind es 30.'),
   est('lit12', 'lit', 'Um welches Jahr druckte Gutenberg seine berühmte Bibel?', 1454, '', 1200, 1800, 1, 60, 'Die Gutenberg-Bibel entstand um 1452–1454 in Mainz.', true),
   est('lit13', 'lit', 'Wie viele Sprachen werden weltweit ungefähr gesprochen?', 7000, 'Sprachen', 500, 20000, 100, 4000, 'Über 7.000 – viele davon sind vom Aussterben bedroht.'),
+];
+
+/** Gesamtkatalog: Basisfragen + Erweiterungspakete je Kategorie */
+export const RAW_QUESTIONS = [
+  ...BASE_QUESTIONS,
+  ...geo, ...hist, ...sci, ...nature, ...culture, ...sport, ...food, ...space, ...body, ...lit,
 ];

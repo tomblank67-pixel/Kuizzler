@@ -7,8 +7,8 @@ Auf dem iPhone in Safari öffnen → **Teilen** → **„Zum Home-Bildschirm“*
 
 ## Features
 - **Online mit Freunden (jeder am eigenen Handy):** Einer erstellt einen Raum (4-stelliger Code + QR-Code), bis zu 8 Spieler treten bei. Alle spielen gleichzeitig dieselben 10 Fragen, sehen live, wer wie weit ist, und die Auswertung läuft auf allen Handys synchron – der Host schaltet weiter. Verbindung per WebRTC (PeerJS): kein eigener Server und kein Konto nötig, automatisches Wiederverbinden nach Sperrbildschirm.
-- **Kategorien:** 10 Kategorien (Geografie, Geschichte, Wissenschaft & Technik, Natur & Tiere, Film/Musik/Kunst, Sport & Spiele, Essen & Trinken, Weltall, Körper & Gesundheit, Sprache & Literatur) mit 134 Fragen – frei kombinierbar oder komplett zufällig, in allen Modi.
-- **Duell (10 Fragen):** 6–7 Multiple-Choice + 3–4 Schätzfragen (Slider, „näher dran = mehr Punkte“), zufällig aus 134 Fragen, kürzlich gespielte kommen seltener.
+- **Kategorien:** 10 Kategorien (Geografie, Geschichte, Wissenschaft & Technik, Natur & Tiere, Film/Musik/Kunst, Sport & Spiele, Essen & Trinken, Weltall, Körper & Gesundheit, Sprache & Literatur) mit über 1.100 Fragen (je Kategorie 100+) – frei kombinierbar oder komplett zufällig, in allen Modi.
+- **Duell (10 Fragen):** 6–7 Multiple-Choice + 3–4 Schätzfragen (Slider, „näher dran = mehr Punkte“), zufällig aus über 1.100 Fragen; schon gespielte Fragen kommen erst wieder, wenn alle anderen durch sind.
 - **Geheimes Punktesystem:** Während des Spiels werden weder eigene noch gegnerische Punkte angezeigt. Das (Mock-)Backend liefert Punkte, Lösungen und Gegnerantworten erst, wenn beide fertig sind.
 - **Party-Modus (Pass & Play):** 2–6 Spieler an einem Handy. Alle spielen nacheinander dieselben 10 Fragen, dazwischen ein Übergabe-Screen („Gib das Handy an …“, nicht spicken!). Danach gemeinsame Spannungs-Auswertung mit einem Balken pro Spieler und Endrangliste. Unterbrochene Partys lassen sich vom Startbildschirm fortsetzen.
 - **Simulierte Gegner:** Bots mit unterschiedlicher Spielstärke – haben entweder schon gespielt oder werden zeitversetzt fertig.
@@ -26,7 +26,7 @@ css/app.css                               Komplettes Styling + Animationen
 js/app.js                                 Einstieg, Routen
 js/core/        router.js, viewModel.js (Observable-Basis), dom.js (Helfer)
 js/models/      models.js  → Question, DuelMatch, PlayerStats, TimeMode, HeadToHeadRecord
-js/data/        questions.js (41 Fragen), players.js (Mock-Gegner)
+js/data/        questions.js + questions/<kategorie>.js (1.141 Fragen), players.js (Mock-Gegner)
 js/services/    backend.js (Schnittstelle) · mockBackend.js (simulierter Server)
                 online/ → transport.js (PeerJS), onlineHost.js, onlineClient.js, session.js
                 scoring.js · bot.js · stats.js · storage.js · haptics.js

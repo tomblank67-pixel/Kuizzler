@@ -233,9 +233,7 @@ export class OnlineHost extends ViewModel {
 
   startGame() {
     if (this.data.phase !== 'lobby' || this.data.players.length < 2) return false;
-    const recent = new Set(this.data.lastQuestionIds ?? []);
-    const questions = pickQuestions(recent, QUESTIONS_PER_DUEL, this.data.settings.categories);
-    this.data.lastQuestionIds = questions.map((q) => q.id);
+    const questions = pickQuestions({ categories: this.data.settings.categories });
     this.data.game = {
       id: randomId(),
       questions,

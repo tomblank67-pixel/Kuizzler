@@ -13,6 +13,7 @@ import { RAW_QUESTIONS, categoryById } from '../data/questions.js';
 import { OPPONENTS, opponentById } from '../data/players.js';
 import { createDuelMatch, createPartyMatch, createQuestion, MatchStatus, PartyStatus, QuestionType, TimeMode, PARTY_MIN_PLAYERS, PARTY_MAX_PLAYERS } from '../models/models.js';
 import { scoreAnswers } from './scoring.js';
+import { questionHistory } from './questionHistory.js';
 import { simulateAnswers } from './bot.js';
 import { computePlayerStats, computeHeadToHead, computeWeekly, matchTotals } from './stats.js';
 
@@ -44,21 +45,38 @@ export function materialize(raw) {
 }
 
 /**
- * 10 zufällige Fragen: 6–7 Wissensfragen + 3–4 Schätzfragen, kürzlich gespielte zuletzt.
- * @param {string[]} categories  Kategorie-IDs; leer = komplett zufällig aus allen
+ * 10 zufällige Fragen: 6–7 Wissensfragen + 3–4 Schätzfragen.
+ * Bereits gesehene Fragen (questionHistory) kommen erst dran, wenn alle anderen
+ * der gewählten Kategorien durchgespielt sind – dann startet ein neuer Durchlauf.
+ * @param {{categories?: string[], n?: number, track?: boolean, avoid?: Set<string>}} opts
+ *        categories leer = komplett zufällig · track = als gesehen merken
  */
-export function pickQuestions(recentIds = new Set(), n = QUESTIONS_PER_DUEL, categories = []) {
+export function pickQuestions({ categories = [], n = QUESTIONS_PER_DUEL, track = true, avoid = null } = {}) {
   const pool = categories?.length ? RAW_QUESTIONS.filter((q) => categories.includes(q.cat)) : RAW_QUESTIONS;
+  let seen = avoid ?? questionHistory.seen();
+  const isMc = (q) => q.type === QuestionType.MULTIPLE_CHOICE;
+  // Wissens- und Schätzfragen haben getrennte Durchläufe: Ist eine Sorte fast
+  // aufgebraucht, wird nur diese wieder „ungesehen“ – die andere läuft weiter.
+  const unseen = (pred) => pool.filter((q) => pred(q) && !seen.has(q.id)).length;
+  const refresh = (pred) => {
+    const ids = pool.filter(pred).map((q) => q.id);
+    questionHistory.forget(ids);
+    seen = new Set([...seen].filter((id) => !ids.includes(id)));
+  };
+  if (track && unseen(isMc) < n - 3) refresh(isMc);
+  if (track && unseen((q) => !isMc(q)) < 4) refresh((q) => !isMc(q));
   const freshFirst = (list) => {
     const s = shuffle(list);
-    return [...s.filter((q) => !recentIds.has(q.id)), ...s.filter((q) => recentIds.has(q.id))];
+    return [...s.filter((q) => !seen.has(q.id)), ...s.filter((q) => seen.has(q.id))];
   };
-  const mc = freshFirst(pool.filter((q) => q.type === QuestionType.MULTIPLE_CHOICE));
-  const est = freshFirst(pool.filter((q) => q.type === QuestionType.ESTIMATE));
+  const mc = freshFirst(pool.filter(isMc));
+  const est = freshFirst(pool.filter((q) => !isMc(q)));
   const nEst = Math.min(est.length, 3 + Math.floor(Math.random() * 2));
   const nMc = Math.min(mc.length, n - nEst);
   const extraEst = Math.min(est.length - nEst, n - nEst - nMc); // falls zu wenig Wissensfragen
-  return shuffle([...mc.slice(0, nMc), ...est.slice(0, nEst + Math.max(0, extraEst))]).map(materialize);
+  const picked = [...mc.slice(0, nMc), ...est.slice(0, nEst + Math.max(0, extraEst))];
+  if (track) questionHistory.markSeen(picked.map((q) => q.id));
+  return shuffle(picked).map(materialize);
 }
 
 const publicPlayer = (p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, isBot: !!p.isBot });
@@ -84,7 +102,8 @@ export class MockDuelBackend {
     const recent = new Set();
     plan.forEach((oppId, i) => {
       const opp = opponentById(oppId);
-      const questions = pickQuestions(recent);
+      const questions = pickQuestions({ track: false, avoid: recent });
+      questions.forEach((q) => recent.add(q.id));
       const createdAt = Date.now() - (plan.length - i) * 1.7 * day - Math.random() * day;
       const timeMode = TimeMode.timed([15, 20, 30][i % 3]);
       const m = createDuelMatch({ id: uid(), questions, timeMode, me: this.#me(), opponent: publicPlayer(opp), createdAt });
@@ -104,15 +123,6 @@ export class MockDuelBackend {
   #result(m) {
     const t = matchTotals(m);
     return { totals: t, winnerId: t.me > t.opp ? ME : t.me < t.opp ? m.players.opponent.id : null };
-  }
-
-  /** Fragen der letzten 2 Spiele (Duell oder Party) – werden seltener gezogen */
-  #recentQuestionIds() {
-    return new Set(
-      [...this.state.matches, ...this.state.parties]
-        .sort((a, b) => b.createdAt - a.createdAt).slice(0, 2)
-        .flatMap((m) => m.questions.map((q) => q.id)),
-    );
   }
 
   #find(id) {
@@ -198,7 +208,7 @@ export class MockDuelBackend {
       : opponentById(opponentId);
     if (!opp) throw new Error('Gegner nicht gefunden');
 
-    const questions = pickQuestions(this.#recentQuestionIds(), QUESTIONS_PER_DUEL, categories);
+    const questions = pickQuestions({ categories });
     const m = createDuelMatch({ id: uid(), questions, timeMode, me: this.#me(), opponent: publicPlayer(opp) });
     m.categories = categories;
 
@@ -340,7 +350,7 @@ export class MockDuelBackend {
     if (players.length < PARTY_MIN_PLAYERS || players.length > PARTY_MAX_PLAYERS) throw new Error('Ungültige Spielerzahl');
     const party = createPartyMatch({
       id: uid(),
-      questions: pickQuestions(this.#recentQuestionIds(), QUESTIONS_PER_DUEL, categories),
+      questions: pickQuestions({ categories }),
       timeMode,
       players: players.map((p, i) => ({
         id: `p${i + 1}`,
@@ -401,6 +411,7 @@ export class MockDuelBackend {
 
   async resetAll() {
     storage.clear();
+    questionHistory.reset();
     this.state = defaultState();
     this.#seed();
   }
