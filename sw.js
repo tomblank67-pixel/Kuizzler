@@ -1,5 +1,5 @@
 /* Kuizzler Service Worker – Offline-Support (Network-first, Cache als Fallback) */
-const CACHE = 'kuizzler-v2';
+const CACHE = 'kuizzler-v3';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'assets/icon.svg', 'assets/icon-180.png', 'assets/icon-192.png', 'assets/icon-512.png',
@@ -8,9 +8,11 @@ const ASSETS = [
   'js/services/backend.js', 'js/services/mockBackend.js', 'js/services/storage.js', 'js/services/scoring.js',
   'js/services/bot.js', 'js/services/stats.js', 'js/services/haptics.js',
   'js/ui/mascot.js', 'js/ui/background.js', 'js/ui/components.js',
-  'js/viewmodels/duelPlayViewModel.js', 'js/viewmodels/revealViewModel.js', 'js/viewmodels/homeViewModel.js', 'js/viewmodels/statsViewModel.js', 'js/viewmodels/partyRevealViewModel.js',
+  'js/viewmodels/duelPlayViewModel.js', 'js/viewmodels/revealViewModel.js', 'js/viewmodels/homeViewModel.js', 'js/viewmodels/statsViewModel.js', 'js/viewmodels/multiRevealModel.js',
   'js/views/home.js', 'js/views/setup.js', 'js/views/play.js', 'js/views/wait.js', 'js/views/reveal.js',
-  'js/views/stats.js', 'js/views/leaderboard.js', 'js/views/settings.js', 'js/views/party.js',
+  'js/views/stats.js', 'js/views/leaderboard.js', 'js/views/settings.js', 'js/views/party.js', 'js/views/multiReveal.js', 'js/views/online.js',
+  'js/services/online/transport.js', 'js/services/online/onlineHost.js', 'js/services/online/onlineClient.js', 'js/services/online/session.js',
+  'vendor/peerjs.min.js', 'vendor/qrcode.mjs',
 ];
 
 self.addEventListener('install', (e) => {

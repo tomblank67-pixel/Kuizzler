@@ -1,7 +1,7 @@
 import { backend } from '../services/backend.js';
 import { haptics } from '../services/haptics.js';
 import { mascot, Mood } from '../ui/mascot.js';
-import { avatar, topbar, bindTimePicker } from '../ui/components.js';
+import { avatar, topbar, bindTimePicker, bindCategoryPicker } from '../ui/components.js';
 import { esc, onAction, toast } from '../core/dom.js';
 import { navigate } from '../core/router.js';
 
@@ -13,6 +13,7 @@ export async function DuelSetupView(el) {
   ]);
   let selected = 'random';
   let timeMode = settings.timeMode;
+  let categories = settings.categories ?? [];
   const rec = (id) => records.find((r) => r.opponent.id === id);
 
   const oppCard = (o) => {
@@ -41,6 +42,9 @@ export async function DuelSetupView(el) {
       ${opponents.map(oppCard).join('')}
     </div>
 
+    <h3 class="section-title">Kategorien</h3>
+    <div class="card" data-cats></div>
+
     <h3 class="section-title">Zeit-Modus</h3>
     <div class="card" data-picker></div>
 
@@ -54,6 +58,7 @@ export async function DuelSetupView(el) {
   };
   markSelected();
   bindTimePicker(el.querySelector('[data-picker]'), timeMode, (tm) => { timeMode = tm; });
+  bindCategoryPicker(el.querySelector('[data-cats]'), categories, (c) => { categories = c; });
 
   const off = onAction(el, {
     select: (t) => { selected = t.dataset.id; haptics.selection(); markSelected(); },
@@ -61,8 +66,8 @@ export async function DuelSetupView(el) {
       t.disabled = true;
       haptics.impact('heavy');
       try {
-        await backend.updateSettings({ timeMode });
-        const match = await backend.createMatch({ opponentId: selected, timeMode });
+        await backend.updateSettings({ timeMode, categories });
+        const match = await backend.createMatch({ opponentId: selected, timeMode, categories });
         navigate(`/play/${match.id}`, true);
       } catch (e) {
         console.error(e);

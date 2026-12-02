@@ -1,6 +1,7 @@
 import { esc } from '../core/dom.js';
 import { TimeMode } from '../models/models.js';
 import { haptics } from '../services/haptics.js';
+import { CATEGORIES } from '../data/questions.js';
 
 export function avatar(player, size = 44) {
   return `<span class="avatar" style="--av:${esc(player?.color ?? '#6c4cff')};--s:${size}px">${esc(player?.avatar ?? '🙂')}</span>`;
@@ -123,4 +124,41 @@ export function confetti(amount = 90) {
     host.appendChild(p);
     setTimeout(() => p.remove(), 4200);
   }
+}
+
+// ───────────────────────── Kategorie-Auswahl ─────────────────────────
+
+export function categoryLabel(categories) {
+  if (!categories?.length) return '🎲 Komplett zufällig';
+  if (categories.length === 1) {
+    const c = CATEGORIES.find((x) => x.id === categories[0]);
+    return c ? `${c.icon} ${c.label}` : '🎲';
+  }
+  return `${categories.length} Kategorien`;
+}
+
+/** Mehrfachauswahl; keine Auswahl = komplett zufällig. onChange(string[]) */
+export function bindCategoryPicker(container, initial, onChange) {
+  let selected = new Set((initial ?? []).filter((id) => CATEGORIES.some((c) => c.id === id)));
+  const render = () => {
+    container.innerHTML = `
+      <div class="chips cat-chips">
+        <button type="button" class="chip cat-random ${selected.size === 0 ? 'active' : ''}" data-cat="__random">🎲 Komplett zufällig</button>
+        ${CATEGORIES.map((c) => `<button type="button" class="chip ${selected.has(c.id) ? 'active' : ''}" data-cat="${c.id}">${c.icon} ${c.label}</button>`).join('')}
+      </div>
+      <p class="hint">${selected.size === 0 ? '🎲 Fragen aus allen Kategorien.' : `✅ Fragen nur aus: ${[...selected].map((id) => CATEGORIES.find((c) => c.id === id).label).join(', ')}`}</p>`;
+  };
+  render();
+  container.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    const id = b.dataset.cat;
+    if (id === '__random') selected.clear();
+    else if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+    haptics.selection();
+    render();
+    onChange([...selected]);
+  });
+  return () => [...selected];
 }

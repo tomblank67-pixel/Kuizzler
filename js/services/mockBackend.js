@@ -9,7 +9,7 @@
  * getMatch() KEINE Punkte, KEINE Gegner-Antworten und KEINE Lösungen.
  */
 import { storage, defaultState } from './storage.js';
-import { RAW_QUESTIONS } from '../data/questions.js';
+import { RAW_QUESTIONS, categoryById } from '../data/questions.js';
 import { OPPONENTS, opponentById } from '../data/players.js';
 import { createDuelMatch, createPartyMatch, createQuestion, MatchStatus, PartyStatus, QuestionType, TimeMode, PARTY_MIN_PLAYERS, PARTY_MAX_PLAYERS } from '../models/models.js';
 import { scoreAnswers } from './scoring.js';
@@ -34,24 +34,31 @@ function shuffle(arr) {
   return a;
 }
 
-function materialize(raw) {
+export function materialize(raw) {
+  const category = categoryById(raw.cat)?.label ?? 'Allgemein';
   if (raw.type === QuestionType.MULTIPLE_CHOICE) {
     const options = shuffle([raw.correct, ...raw.wrong]);
-    return createQuestion({ ...raw, options, correctIndex: options.indexOf(raw.correct) });
+    return createQuestion({ ...raw, category, options, correctIndex: options.indexOf(raw.correct) });
   }
-  return createQuestion(raw);
+  return createQuestion({ ...raw, category });
 }
 
-/** 10 zufällige Fragen: 6–7 Allgemeinwissen + 3–4 Schätzfragen, kürzlich gespielte zuletzt. */
-export function pickQuestions(recentIds = new Set(), n = QUESTIONS_PER_DUEL) {
+/**
+ * 10 zufällige Fragen: 6–7 Wissensfragen + 3–4 Schätzfragen, kürzlich gespielte zuletzt.
+ * @param {string[]} categories  Kategorie-IDs; leer = komplett zufällig aus allen
+ */
+export function pickQuestions(recentIds = new Set(), n = QUESTIONS_PER_DUEL, categories = []) {
+  const pool = categories?.length ? RAW_QUESTIONS.filter((q) => categories.includes(q.cat)) : RAW_QUESTIONS;
   const freshFirst = (list) => {
     const s = shuffle(list);
     return [...s.filter((q) => !recentIds.has(q.id)), ...s.filter((q) => recentIds.has(q.id))];
   };
-  const mc = freshFirst(RAW_QUESTIONS.filter((q) => q.type === QuestionType.MULTIPLE_CHOICE));
-  const est = freshFirst(RAW_QUESTIONS.filter((q) => q.type === QuestionType.ESTIMATE));
-  const nEst = 3 + Math.floor(Math.random() * 2);
-  return shuffle([...mc.slice(0, n - nEst), ...est.slice(0, nEst)]).map(materialize);
+  const mc = freshFirst(pool.filter((q) => q.type === QuestionType.MULTIPLE_CHOICE));
+  const est = freshFirst(pool.filter((q) => q.type === QuestionType.ESTIMATE));
+  const nEst = Math.min(est.length, 3 + Math.floor(Math.random() * 2));
+  const nMc = Math.min(mc.length, n - nEst);
+  const extraEst = Math.min(est.length - nEst, n - nEst - nMc); // falls zu wenig Wissensfragen
+  return shuffle([...mc.slice(0, nMc), ...est.slice(0, nEst + Math.max(0, extraEst))]).map(materialize);
 }
 
 const publicPlayer = (p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, isBot: !!p.isBot });
@@ -184,15 +191,16 @@ export class MockDuelBackend {
   }
 
   // ───────────────────────── Duelle ─────────────────────────
-  async createMatch({ opponentId = 'random', timeMode }) {
+  async createMatch({ opponentId = 'random', timeMode, categories = [] }) {
     await latency(150);
     const opp = opponentId === 'random'
       ? OPPONENTS[Math.floor(Math.random() * OPPONENTS.length)]
       : opponentById(opponentId);
     if (!opp) throw new Error('Gegner nicht gefunden');
 
-    const questions = pickQuestions(this.#recentQuestionIds());
+    const questions = pickQuestions(this.#recentQuestionIds(), QUESTIONS_PER_DUEL, categories);
     const m = createDuelMatch({ id: uid(), questions, timeMode, me: this.#me(), opponent: publicPlayer(opp) });
+    m.categories = categories;
 
     // Der Bot „spielt“ sofort – sein Ergebnis liegt verdeckt auf dem Server.
     m.answers[opp.id] = scoreAnswers(questions, simulateAnswers(questions, opp.skill, m.timeMode));
@@ -327,12 +335,12 @@ export class MockDuelBackend {
   }
 
   /** @param {{players:{name:string, avatar:string, color:string}[], timeMode}} opts */
-  async createParty({ players, timeMode }) {
+  async createParty({ players, timeMode, categories = [] }) {
     await latency(120);
     if (players.length < PARTY_MIN_PLAYERS || players.length > PARTY_MAX_PLAYERS) throw new Error('Ungültige Spielerzahl');
     const party = createPartyMatch({
       id: uid(),
-      questions: pickQuestions(this.#recentQuestionIds()),
+      questions: pickQuestions(this.#recentQuestionIds(), QUESTIONS_PER_DUEL, categories),
       timeMode,
       players: players.map((p, i) => ({
         id: `p${i + 1}`,
@@ -340,6 +348,7 @@ export class MockDuelBackend {
         avatar: p.avatar, color: p.color, isBot: false,
       })),
     });
+    party.categories = categories;
     this.state.parties.push(party);
     this.#commit();
     return this.#partyView(party);

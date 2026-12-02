@@ -6,6 +6,7 @@ import { avatar, openSheet, bindTimePicker } from '../ui/components.js';
 import { esc, fmt, onAction, relTime, toast } from '../core/dom.js';
 import { navigate } from '../core/router.js';
 import { MatchStatus, TimeMode } from '../models/models.js';
+import { onlineSession } from '../services/online/session.js';
 
 const GREETINGS = [
   'Bereit für ein Duell, {n}?',
@@ -98,6 +99,12 @@ export async function HomeView(el) {
       <span class="btn-duel-text">DUELL<small>10 Fragen · Wissen & Schätzen</small></span>
     </button>
 
+    <button class="btn-party online" data-action="online">
+      <span class="btn-duel-icon">🌐</span>
+      <span class="btn-party-text">Online mit Freunden<small>Jeder am eigenen Handy · Code oder QR</small></span>
+      <span class="chev">›</span>
+    </button>
+
     <button class="btn-party" data-action="party">
       <span class="btn-duel-icon">🎉</span>
       <span class="btn-party-text">Party-Modus<small>2–6 Spieler · ein Handy · weiterreichen</small></span>
@@ -117,6 +124,12 @@ export async function HomeView(el) {
       <button class="icon-btn small" data-action="dismiss-install" aria-label="Schließen">✕</button>
     </div>` : ''}
 
+    ${(() => { const r = onlineSession.savedRoom(); return r ? `
+    <a class="match-row ready online-row" href="#/online/room">
+      <span class="avatar" style="--av:#2fb4ff;--s:40px">🌐</span>
+      <span class="match-info"><b>Online-Raum ${esc(r.code)}</b><small>${r.isHost ? 'Du bist Host' : 'Du bist Mitspieler'} · Zurück in den Raum</small></span>
+      <span class="match-meta"><span class="chev">›</span></span>
+    </a>` : ''; })()}
     <div data-matches>${matchesHTML(vm)}</div>
   `;
 
@@ -130,6 +143,7 @@ export async function HomeView(el) {
   let pokeTimer;
   const off = onAction(el, {
     duel: () => { haptics.impact('medium'); navigate('/setup'); },
+    online: () => { haptics.impact('medium'); navigate('/online'); },
     party: () => { haptics.impact('medium'); navigate('/party'); },
     open: (t) => { haptics.selection(); navigate(t.dataset.href); },
     poke: () => {

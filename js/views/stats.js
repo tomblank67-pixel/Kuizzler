@@ -107,7 +107,7 @@ export async function HeadToHeadDetailView(el, oppId) {
       t.disabled = true;
       haptics.impact('heavy');
       const settings = await backend.getSettings();
-      const m = await backend.createMatch({ opponentId: oppId, timeMode: settings.timeMode });
+      const m = await backend.createMatch({ opponentId: oppId, timeMode: settings.timeMode, categories: settings.categories ?? [] });
       navigate(`/play/${m.id}`);
     },
   });

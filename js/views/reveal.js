@@ -206,7 +206,7 @@ export async function RevealView(el, id) {
     rematch: async (t) => {
       t.disabled = true;
       haptics.impact('heavy');
-      const m = await backend.createMatch({ opponentId: opp.id, timeMode: vm.match.timeMode });
+      const m = await backend.createMatch({ opponentId: opp.id, timeMode: vm.match.timeMode, categories: vm.match.categories ?? [] });
       navigate(`/play/${m.id}`);
     },
   });

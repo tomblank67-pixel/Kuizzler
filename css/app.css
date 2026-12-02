@@ -591,3 +591,55 @@ input[type='range']::-moz-range-thumb { width: 24px; height: 24px; border-radius
 .pr-name { flex: 1; display: flex; flex-direction: column; }
 .pr-name small { color: var(--muted); font-weight: 700; font-size: 0.75rem; }
 .pr-points { font-weight: 900; font-size: 1.2rem; color: var(--primary); }
+
+/* Kategorie-Auswahl */
+.cat-chips .chip { font-size: 0.85rem; padding: 8px 12px; }
+.cat-chips .cat-random.active { background: var(--accent); box-shadow: 0 3px 0 #c2304f; }
+
+/* ─────────────── Online-Modus ─────────────── */
+.btn-party.online { background: linear-gradient(180deg, #60a5fa, #3b82f6); box-shadow: 0 6px 0 #1d4ed8, 0 12px 24px rgba(59, 130, 246, 0.3); }
+.btn-party.online:active { box-shadow: 0 1px 0 #1d4ed8; }
+.btn-party.online .btn-party-text { text-shadow: 0 2px 0 rgba(20, 60, 160, 0.4); }
+.btn-duel.online { background: linear-gradient(180deg, #60a5fa, #3b82f6); box-shadow: 0 8px 0 #1d4ed8, 0 16px 30px rgba(59, 130, 246, 0.35); }
+.btn-duel.online .btn-duel-text { text-shadow: 0 2px 0 rgba(20, 60, 160, 0.45); }
+.btn-duel.online:active:not(:disabled) { box-shadow: 0 2px 0 #1d4ed8; }
+.online-row { border-left-color: #3b82f6 !important; }
+.card-label { font-weight: 800; font-size: 0.85rem; color: var(--muted); margin-bottom: 8px; }
+.resume-room { display: flex; align-items: center; gap: 12px; }
+.resume-room > span { font-size: 1.6rem; }
+.resume-room p { flex: 1; }
+.join-card { display: flex; gap: 10px; align-items: center; }
+.code-input {
+  flex: 1; min-width: 0; font-size: 1.8rem; font-weight: 900; letter-spacing: 0.35em; text-align: center; text-transform: uppercase;
+  padding: 10px; border-radius: 14px; border: 2px solid rgba(59, 130, 246, 0.3); outline: none; background: #fff; color: var(--ink);
+}
+.code-input:focus { border-color: #3b82f6; }
+.code-input::placeholder { color: #c7cce0; letter-spacing: 0.2em; }
+.room-code { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.room-code > small { font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.75rem; }
+.code-letters { display: flex; gap: 8px; }
+.code-letters span {
+  width: 54px; height: 64px; border-radius: 14px; display: grid; place-items: center; font-size: 2.2rem; font-weight: 900;
+  background: linear-gradient(180deg, #eff6ff, #dbeafe); color: #1d4ed8; box-shadow: 0 4px 0 #93c5fd;
+}
+.qr { width: 180px; height: 180px; background: #fff; border-radius: 14px; padding: 6px; box-shadow: inset 0 0 0 2px #e5e7eb; }
+.qr svg { width: 100%; height: 100%; display: block; }
+.room-player { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 10px 12px; box-shadow: var(--shadow); }
+.room-player.me { border: 3px solid #3b82f6; }
+.room-player.offline { opacity: 0.6; }
+.rp-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rp-info small { color: var(--muted); font-weight: 700; font-size: 0.78rem; }
+.badge.host { background: #fef3c7; color: #b45309; }
+.rp-progress { height: 8px; border-radius: 8px; background: rgba(30, 35, 80, 0.08); overflow: hidden; }
+.rp-progress i { display: block; height: 100%; background: linear-gradient(90deg, #60a5fa, #22c55e); border-radius: 8px; transition: width 0.4s; }
+.small-btn { padding: 8px 10px; font-size: 0.78rem; border-radius: 12px; }
+.lobby-wait { flex-direction: row !important; text-align: left; }
+.lobby-wait > div:not(.mascot), .lobby-wait p { flex: 1; }
+.conn-pill {
+  position: fixed; top: calc(var(--safe-top) + 8px); left: 50%; transform: translateX(-50%); z-index: 30;
+  background: var(--ink); color: #fff; font-weight: 800; font-size: 0.82rem; padding: 8px 14px; border-radius: 999px; box-shadow: var(--shadow); white-space: nowrap;
+}
+.remote-control-note { text-align: center; font-weight: 700; background: rgba(255, 255, 255, 0.9); padding: 12px; border-radius: 16px; box-shadow: var(--shadow); font-size: 0.92rem; }
+.prv-col.is-me .rv-player b { color: #1d4ed8; }
+.prv-ans.me { box-shadow: inset 0 0 0 2px #93c5fd; }
+.pr-row.me { box-shadow: inset 0 0 0 2px #93c5fd; }

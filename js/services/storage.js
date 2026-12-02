@@ -3,7 +3,7 @@ const KEY = 'kuizzler.v1';
 export const defaultState = () => ({
   version: 1,
   profile: { id: 'me', name: 'Du', avatar: '🕹️', color: '#6c4cff' },
-  settings: { timeMode: { kind: 'timed', seconds: 20 }, haptics: true, installHintDismissed: false },
+  settings: { timeMode: { kind: 'timed', seconds: 20 }, categories: [], haptics: true, installHintDismissed: false },
   matches: [],
   /** Party-Modus (Pass & Play) – mehrere Spieler an einem Gerät */
   parties: [],
